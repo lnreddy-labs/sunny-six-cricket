@@ -1,0 +1,901 @@
+import * as THREE from 'three';
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const randRange = (min, max) => min + Math.random() * (max - min);
+
+export function createParticleSystem(scene, config = {}) {
+  const group = new THREE.Group();
+  group.name = 'fx-particles';
+  scene.add(group);
+
+  const dustPalette = [
+    new THREE.Color('#efe0c2'),
+    new THREE.Color('#e3c99f'),
+    new THREE.Color('#d2b07d'),
+    new THREE.Color('#f6ecda'),
+  ];
+
+  const confettiPalette = [
+    new THREE.Color('#ffc83d'), // championship gold
+    new THREE.Color('#ff5a5f'), // coral
+    new THREE.Color('#38bdf8'), // sky cyan
+    new THREE.Color('#20c997'), // emerald
+    new THREE.Color('#ffffff'), // crisp white
+    new THREE.Color('#fb7185'), // rose
+  ];
+
+  const woodPalette = [
+    new THREE.Color('#d9a066'),
+    new THREE.Color('#c28447'),
+    new THREE.Color('#edd0a1'),
+    new THREE.Color('#a86b33'),
+  ];
+
+  const sparkPalettes = {
+    PERFECT: [new THREE.Color('#ffe45e'), new THREE.Color('#fffbe6'), new THREE.Color('#ff9f1c')],
+    GOOD: [new THREE.Color('#ffffff'), new THREE.Color('#20c997'), new THREE.Color('#ffe58f')],
+    EARLY: [new THREE.Color('#f8fafc'), new THREE.Color('#ffb085'), new THREE.Color('#f6ad55')],
+    LATE: [new THREE.Color('#f8fafc'), new THREE.Color('#ffb085'), new THREE.Color('#f6ad55')],
+    MISS: [new THREE.Color('#cbd5e1'), new THREE.Color('#94a3b8')],
+    ZING: [new THREE.Color('#ff5a5f'), new THREE.Color('#ffd43b'), new THREE.Color('#ffffff')],
+  };
+
+  // Pre-allocated scratch objects (zero per-frame allocations)
+  const _matrix = new THREE.Matrix4();
+  const _pos = new THREE.Vector3();
+  const _quat = new THREE.Quaternion();
+  const _scale = new THREE.Vector3();
+  const _euler = new THREE.Euler();
+  const _dir = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+  const _color = new THREE.Color();
+  const _hideScale = new THREE.Vector3(0, 0, 0);
+
+  function createPool(maxCount, geometry, material) {
+    const mesh = new THREE.InstancedMesh(geometry, material, maxCount);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+
+    const px = new Float32Array(maxCount);
+    const py = new Float32Array(maxCount);
+    const pz = new Float32Array(maxCount);
+    const vx = new Float32Array(maxCount);
+    const vy = new Float32Array(maxCount);
+    const vz = new Float32Array(maxCount);
+    const rx = new Float32Array(maxCount);
+    const ry = new Float32Array(maxCount);
+    const rz = new Float32Array(maxCount);
+    const avx = new Float32Array(maxCount);
+    const avy = new Float32Array(maxCount);
+    const avz = new Float32Array(maxCount);
+    const age = new Float32Array(maxCount);
+    const life = new Float32Array(maxCount);
+    const baseScale = new Float32Array(maxCount);
+    const gravity = new Float32Array(maxCount);
+    const drag = new Float32Array(maxCount);
+    const phase = new Float32Array(maxCount);
+    const active = new Uint8Array(maxCount);
+
+    _pos.set(0, -100, 0);
+    _quat.identity();
+    _matrix.compose(_pos, _quat, _hideScale);
+    _color.setRGB(1, 1, 1);
+
+    for (let i = 0; i < maxCount; i++) {
+      mesh.setMatrixAt(i, _matrix);
+      mesh.setColorAt(i, _color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+    group.add(mesh);
+
+    return {
+      max: maxCount,
+      cursor: 0,
+      mesh,
+      px, py, pz,
+      vx, vy, vz,
+      rx, ry, rz,
+      avx, avy, avz,
+      age, life,
+      baseScale,
+      gravity,
+      drag,
+      phase,
+      active,
+      matrixDirty: false,
+      colorDirty: false,
+    };
+  }
+
+  function spawnFromPool(pool, opts) {
+    const i = pool.cursor;
+    pool.cursor = (pool.cursor + 1) % pool.max;
+
+    pool.active[i] = 1;
+    pool.age[i] = 0;
+    pool.life[i] = opts.life;
+    pool.px[i] = opts.x;
+    pool.py[i] = opts.y;
+    pool.pz[i] = opts.z;
+    pool.vx[i] = opts.vx;
+    pool.vy[i] = opts.vy;
+    pool.vz[i] = opts.vz;
+    pool.rx[i] = opts.rx ?? randRange(0, Math.PI * 2);
+    pool.ry[i] = opts.ry ?? randRange(0, Math.PI * 2);
+    pool.rz[i] = opts.rz ?? randRange(0, Math.PI * 2);
+    pool.avx[i] = opts.avx ?? 0;
+    pool.avy[i] = opts.avy ?? 0;
+    pool.avz[i] = opts.avz ?? 0;
+    pool.baseScale[i] = opts.scale;
+    pool.gravity[i] = opts.gravity;
+    pool.drag[i] = opts.drag;
+    pool.phase[i] = opts.phase ?? randRange(0, Math.PI * 2);
+
+    pool.mesh.setColorAt(i, opts.color);
+    pool.colorDirty = true;
+    pool.matrixDirty = true;
+  }
+
+  function clearPool(pool) {
+    _pos.set(0, -100, 0);
+    _quat.identity();
+    _matrix.compose(_pos, _quat, _hideScale);
+    for (let i = 0; i < pool.max; i++) {
+      pool.active[i] = 0;
+      pool.age[i] = 0;
+      pool.mesh.setMatrixAt(i, _matrix);
+    }
+    pool.matrixDirty = true;
+    pool.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // 1. Dust puffs (low-poly icosahedron)
+  const dustGeo = new THREE.IcosahedronGeometry(0.14, 0);
+  const dustMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const dustPool = createPool(96, dustGeo, dustMat);
+
+  // 2. Hit sparks (elongated unlit diamond shards oriented along velocity)
+  const sparkGeo = new THREE.OctahedronGeometry(0.06, 0);
+  sparkGeo.scale(0.55, 2.4, 0.55);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  const sparkPool = createPool(140, sparkGeo, sparkMat);
+
+  // 3. Confetti (fluttering double-sided paper planes)
+  const confettiGeo = new THREE.PlaneGeometry(0.26, 0.14);
+  const confettiMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+  });
+  const confettiPool = createPool(240, confettiGeo, confettiMat);
+
+  // 4. Wood splinters (stylized timber chips)
+  const woodGeo = new THREE.BoxGeometry(0.045, 0.22, 0.032);
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.68,
+    metalness: 0.05,
+  });
+  const woodPool = createPool(64, woodGeo, woodMat);
+
+  // Crisp expanding impact ring for sweet-spot bat hits
+  const ringGeo = new THREE.RingGeometry(0.18, 0.34, 24);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffd94a,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const impactRing = new THREE.Mesh(ringGeo, ringMat);
+  impactRing.visible = false;
+  impactRing.frustumCulled = false;
+  group.add(impactRing);
+  let ringAge = 0;
+  let ringLife = 0.32;
+  let ringMaxScale = 3.2;
+
+  function triggerImpactRing(pos, colorHex, maxScale, life) {
+    impactRing.position.set(pos.x, pos.y, pos.z);
+    // Slightly face up-back toward broadcast camera
+    impactRing.rotation.set(-0.22, 0, 0);
+    ringMat.color.set(colorHex);
+    ringMat.opacity = 0.92;
+    ringAge = 0;
+    ringLife = life;
+    ringMaxScale = maxScale;
+    impactRing.scale.setScalar(0.35);
+    impactRing.visible = true;
+  }
+
+  // ===== Dynamic Crossed Ribbon Trail =====
+  const MAX_TRAIL = 56;
+  // 2 perpendicular ribbons (horizontal + vertical) => 4 vertices per sample point
+  const trailPositions = new Float32Array(MAX_TRAIL * 4 * 3);
+  const trailAlphas = new Float32Array(MAX_TRAIL * 4);
+  const trailIndices = new Uint16Array((MAX_TRAIL - 1) * 12);
+
+  for (let i = 0; i < MAX_TRAIL - 1; i++) {
+    const r1Base = i * 4;
+    const r1Next = (i + 1) * 4;
+    const idx = i * 12;
+
+    // Horizontal strip: (r1Base + 0, r1Base + 1) -> (r1Next + 0, r1Next + 1)
+    trailIndices[idx + 0] = r1Base + 0;
+    trailIndices[idx + 1] = r1Base + 1;
+    trailIndices[idx + 2] = r1Next + 0;
+    trailIndices[idx + 3] = r1Base + 1;
+    trailIndices[idx + 4] = r1Next + 1;
+    trailIndices[idx + 5] = r1Next + 0;
+
+    // Vertical strip: (r1Base + 2, r1Base + 3) -> (r1Next + 2, r1Next + 3)
+    trailIndices[idx + 6] = r1Base + 2;
+    trailIndices[idx + 7] = r1Base + 3;
+    trailIndices[idx + 8] = r1Next + 2;
+    trailIndices[idx + 9] = r1Base + 3;
+    trailIndices[idx + 10] = r1Next + 3;
+    trailIndices[idx + 11] = r1Next + 2;
+  }
+
+  const trailGeo = new THREE.BufferGeometry();
+  const trailPosAttr = new THREE.BufferAttribute(trailPositions, 3);
+  trailPosAttr.setUsage(THREE.DynamicDrawUsage);
+  const trailAlphaAttr = new THREE.BufferAttribute(trailAlphas, 1);
+  trailAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  trailGeo.setAttribute('position', trailPosAttr);
+  trailGeo.setAttribute('aAlpha', trailAlphaAttr);
+  trailGeo.setIndex(new THREE.BufferAttribute(trailIndices, 1));
+  trailGeo.setDrawRange(0, 0);
+
+  const trailColor = new THREE.Color('#ffffff');
+  const trailMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: trailColor },
+      uOpacity: { value: 0.85 },
+    },
+    vertexShader: `
+      attribute float aAlpha;
+      varying float vAlpha;
+      void main() {
+        vAlpha = aAlpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        float a = vAlpha * uOpacity;
+        if (a < 0.01) discard;
+        vec3 col = mix(uColor, vec3(1.0, 1.0, 0.96), smoothstep(0.55, 1.0, vAlpha) * 0.45);
+        gl_FragColor = vec4(col, a);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const trailMesh = new THREE.Mesh(trailGeo, trailMat);
+  trailMesh.frustumCulled = false;
+  trailMesh.renderOrder = 4;
+  group.add(trailMesh);
+
+  // Pre-allocated trail point buffer (oldest at 0, newest at trailCount - 1)
+  const trailPts = new Float32Array(MAX_TRAIL * 3);
+  let trailCount = 0;
+  let trailFade = 1.0;
+  let trailActiveLast = false;
+  const _tan = new THREE.Vector3();
+  const _sideA = new THREE.Vector3();
+  const _sideB = new THREE.Vector3();
+  const _worldAlt = new THREE.Vector3(0, 0, 1);
+
+  function rebuildTrailGeometry() {
+    if (trailCount < 2) {
+      trailGeo.setDrawRange(0, 0);
+      return;
+    }
+
+    const baseHalfWidth = 0.088;
+    for (let i = 0; i < trailCount; i++) {
+      const t = i / (trailCount - 1); // 0 = tail, 1 = ball head
+      const halfW = baseHalfWidth * (0.08 + 0.92 * Math.pow(t, 0.85));
+      const alpha = Math.pow(t, 1.55);
+
+      const pi = i * 3;
+      const cx = trailPts[pi];
+      const cy = trailPts[pi + 1];
+      const cz = trailPts[pi + 2];
+
+      if (i === 0) {
+        _tan.set(trailPts[3] - cx, trailPts[4] - cy, trailPts[5] - cz);
+      } else if (i === trailCount - 1) {
+        _tan.set(cx - trailPts[pi - 3], cy - trailPts[pi - 2], cz - trailPts[pi - 1]);
+      } else {
+        _tan.set(trailPts[pi + 3] - trailPts[pi - 3], trailPts[pi + 4] - trailPts[pi - 2], trailPts[pi + 5] - trailPts[pi - 1]);
+      }
+
+      if (_tan.lengthSq() < 1e-6) {
+        _tan.set(0, 0, -1);
+      } else {
+        _tan.normalize();
+      }
+
+      if (Math.abs(_tan.y) > 0.92) {
+        _sideA.crossVectors(_tan, _worldAlt).normalize();
+      } else {
+        _sideA.crossVectors(_tan, _up).normalize();
+      }
+      _sideB.crossVectors(_tan, _sideA).normalize();
+
+      const vi = i * 4 * 3;
+      // Ribbon 1 (horizontal)
+      trailPositions[vi + 0] = cx - _sideA.x * halfW;
+      trailPositions[vi + 1] = cy - _sideA.y * halfW;
+      trailPositions[vi + 2] = cz - _sideA.z * halfW;
+
+      trailPositions[vi + 3] = cx + _sideA.x * halfW;
+      trailPositions[vi + 4] = cy + _sideA.y * halfW;
+      trailPositions[vi + 5] = cz + _sideA.z * halfW;
+
+      // Ribbon 2 (vertical)
+      trailPositions[vi + 6] = cx - _sideB.x * halfW;
+      trailPositions[vi + 7] = cy - _sideB.y * halfW;
+      trailPositions[vi + 8] = cz - _sideB.z * halfW;
+
+      trailPositions[vi + 9] = cx + _sideB.x * halfW;
+      trailPositions[vi + 10] = cy + _sideB.y * halfW;
+      trailPositions[vi + 11] = cz + _sideB.z * halfW;
+
+      const ai = i * 4;
+      trailAlphas[ai + 0] = alpha;
+      trailAlphas[ai + 1] = alpha;
+      trailAlphas[ai + 2] = alpha;
+      trailAlphas[ai + 3] = alpha;
+    }
+
+    trailPosAttr.needsUpdate = true;
+    trailAlphaAttr.needsUpdate = true;
+    trailGeo.setDrawRange(0, (trailCount - 1) * 12);
+  }
+
+  function updateTrail(ballPos, active = false, colorHex) {
+    if (colorHex !== undefined && colorHex !== null) {
+      trailColor.set(colorHex);
+    }
+
+    if (!active || !ballPos) {
+      trailActiveLast = false;
+      return;
+    }
+
+    trailFade = 1.0;
+    trailMat.uniforms.uOpacity.value = 0.86;
+
+    const bx = ballPos.x;
+    const by = ballPos.y;
+    const bz = ballPos.z;
+
+    if (!trailActiveLast || trailCount === 0) {
+      trailActiveLast = true;
+      trailPts[0] = bx;
+      trailPts[1] = by;
+      trailPts[2] = bz;
+      trailCount = 1;
+      rebuildTrailGeometry();
+      return;
+    }
+
+    const lastIdx = (trailCount - 1) * 3;
+    const dx = bx - trailPts[lastIdx];
+    const dy = by - trailPts[lastIdx + 1];
+    const dz = bz - trailPts[lastIdx + 2];
+    const distSq = dx * dx + dy * dy + dz * dz;
+
+    if (distSq >= 0.015) {
+      if (trailCount < MAX_TRAIL) {
+        const ni = trailCount * 3;
+        trailPts[ni] = bx;
+        trailPts[ni + 1] = by;
+        trailPts[ni + 2] = bz;
+        trailCount++;
+      } else {
+        // Shift left in-place (zero allocation)
+        trailPts.copyWithin(0, 3);
+        const ni = (MAX_TRAIL - 1) * 3;
+        trailPts[ni] = bx;
+        trailPts[ni + 1] = by;
+        trailPts[ni + 2] = bz;
+      }
+    } else {
+      // Glue tip smoothly to live ball position
+      trailPts[lastIdx] = bx;
+      trailPts[lastIdx + 1] = by;
+      trailPts[lastIdx + 2] = bz;
+    }
+
+    rebuildTrailGeometry();
+  }
+
+  function clearTrail() {
+    trailCount = 0;
+    trailActiveLast = false;
+    trailFade = 0;
+    trailGeo.setDrawRange(0, 0);
+  }
+
+  // ===== Emitters =====
+  function emitDust(pos, count = 10) {
+    if (!pos) return;
+    const n = clamp(Math.round(count), 1, 32);
+    for (let i = 0; i < n; i++) {
+      const ang = randRange(0, Math.PI * 2);
+      const spd = randRange(0.7, 2.8);
+      spawnFromPool(dustPool, {
+        x: pos.x + Math.cos(ang) * randRange(0, 0.14),
+        y: Math.max(0.05, pos.y + randRange(0, 0.08)),
+        z: pos.z + Math.sin(ang) * randRange(0, 0.14),
+        vx: Math.cos(ang) * spd,
+        vy: randRange(0.9, 2.7),
+        vz: Math.sin(ang) * spd,
+        avx: randRange(-3, 3),
+        avy: randRange(-3, 3),
+        avz: randRange(-3, 3),
+        scale: randRange(0.65, 1.55),
+        life: randRange(0.38, 0.72),
+        gravity: 3.2,
+        drag: 3.8,
+        color: dustPalette[i % dustPalette.length],
+      });
+    }
+  }
+
+  function emitHitSparks(pos, quality = 'GOOD') {
+    if (!pos) return;
+    const q = String(quality || 'GOOD').toUpperCase();
+    const palette = sparkPalettes[q] || sparkPalettes.GOOD;
+
+    let count = 18;
+    let speedMin = 4.5;
+    let speedMax = 11.5;
+    let scaleMin = 0.85;
+    let scaleMax = 1.65;
+    let lifeMin = 0.25;
+    let lifeMax = 0.5;
+
+    if (q === 'PERFECT') {
+      count = 38;
+      speedMin = 6.5;
+      speedMax = 17.5;
+      scaleMin = 1.1;
+      scaleMax = 2.35;
+      lifeMin = 0.34;
+      lifeMax = 0.68;
+      triggerImpactRing(pos, '#ffd94a', 3.8, 0.36);
+    } else if (q === 'GOOD') {
+      count = 22;
+      speedMin = 5.0;
+      speedMax = 12.5;
+      scaleMin = 0.9;
+      scaleMax = 1.7;
+      lifeMin = 0.24;
+      lifeMax = 0.48;
+      triggerImpactRing(pos, '#20c997', 2.6, 0.26);
+    } else if (q === 'EARLY' || q === 'LATE') {
+      count = 12;
+      speedMin = 3.2;
+      speedMax = 8.0;
+      scaleMin = 0.65;
+      scaleMax = 1.2;
+      lifeMin = 0.18;
+      lifeMax = 0.36;
+    } else {
+      count = 6;
+      speedMin = 2.0;
+      speedMax = 4.5;
+      scaleMin = 0.45;
+      scaleMax = 0.8;
+      lifeMin = 0.15;
+      lifeMax = 0.28;
+    }
+
+    for (let i = 0; i < count; i++) {
+      // Starburst spherical distribution with slight bias toward pitch forward (-Z)
+      const theta = randRange(0, Math.PI * 2);
+      const phi = Math.acos(randRange(-0.85, 0.98));
+      const spd = randRange(speedMin, speedMax);
+      const sinP = Math.sin(phi);
+      spawnFromPool(sparkPool, {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        vx: Math.cos(theta) * sinP * spd,
+        vy: Math.cos(phi) * spd * 0.85 + 2.2,
+        vz: Math.sin(theta) * sinP * spd,
+        scale: randRange(scaleMin, scaleMax),
+        life: randRange(lifeMin, lifeMax),
+        gravity: q === 'PERFECT' ? 12.5 : 14.0,
+        drag: 2.2,
+        color: palette[i % palette.length],
+      });
+    }
+  }
+
+  function emitConfetti(pos, count = 70) {
+    const cx = pos ? pos.x : 0;
+    const cy = pos ? Math.max(pos.y, 4.0) : 7.5;
+    const cz = pos ? pos.z : 6.0;
+    const n = clamp(Math.round(count), 1, 160);
+
+    for (let i = 0; i < n; i++) {
+      const ang = randRange(0, Math.PI * 2);
+      const spread = randRange(1.5, 11.5);
+      spawnFromPool(confettiPool, {
+        x: cx + Math.cos(ang) * randRange(0.2, 4.2),
+        y: cy + randRange(-1.0, 5.5),
+        z: cz + Math.sin(ang) * randRange(0.2, 4.2),
+        vx: Math.cos(ang) * spread * 0.55,
+        vy: randRange(2.5, 8.8),
+        vz: Math.sin(ang) * spread * 0.55,
+        avx: randRange(-9, 9),
+        avy: randRange(-7, 7),
+        avz: randRange(-9, 9),
+        scale: randRange(0.85, 1.55),
+        life: randRange(2.2, 4.2),
+        gravity: 3.6,
+        drag: 1.55,
+        color: confettiPalette[i % confettiPalette.length],
+      });
+    }
+  }
+
+  function emitWoodSplinters(pos) {
+    if (!pos) return;
+    // Wooden stump/bail chips
+    for (let i = 0; i < 18; i++) {
+      const ang = randRange(0, Math.PI * 2);
+      const spd = randRange(2.8, 7.8);
+      spawnFromPool(woodPool, {
+        x: pos.x + randRange(-0.18, 0.18),
+        y: pos.y + randRange(0.1, 0.65),
+        z: pos.z + randRange(-0.08, 0.08),
+        vx: Math.cos(ang) * spd,
+        vy: randRange(3.2, 8.2),
+        vz: Math.abs(Math.sin(ang)) * spd * 0.8 + randRange(0.6, 2.8),
+        avx: randRange(-16, 16),
+        avy: randRange(-14, 14),
+        avz: randRange(-16, 16),
+        scale: randRange(0.65, 1.35),
+        life: randRange(0.65, 1.15),
+        gravity: 16.5,
+        drag: 0.7,
+        color: woodPalette[i % woodPalette.length],
+      });
+    }
+
+    // Zing LED sparks from shattered stumps
+    const zingPal = sparkPalettes.ZING;
+    for (let i = 0; i < 20; i++) {
+      const ang = randRange(0, Math.PI * 2);
+      const spd = randRange(3.5, 10.5);
+      spawnFromPool(sparkPool, {
+        x: pos.x + randRange(-0.16, 0.16),
+        y: pos.y + randRange(0.35, 0.85),
+        z: pos.z,
+        vx: Math.cos(ang) * spd,
+        vy: randRange(2.5, 7.8),
+        vz: Math.sin(ang) * spd * 0.7 + 1.5,
+        scale: randRange(0.85, 1.65),
+        life: randRange(0.28, 0.56),
+        gravity: 13.5,
+        drag: 2.0,
+        color: zingPal[i % zingPal.length],
+      });
+    }
+
+    triggerImpactRing({ x: pos.x, y: pos.y + 0.55, z: pos.z }, '#ff5a5f', 2.4, 0.28);
+  }
+
+  // ===== Pool Simulation =====
+  function stepDust(dt) {
+    let any = false;
+    for (let i = 0; i < dustPool.max; i++) {
+      if (!dustPool.active[i]) continue;
+      any = true;
+      dustPool.age[i] += dt;
+      const t = dustPool.age[i] / dustPool.life[i];
+      if (t >= 1) {
+        dustPool.active[i] = 0;
+        _pos.set(0, -100, 0);
+        _quat.identity();
+        _matrix.compose(_pos, _quat, _hideScale);
+        dustPool.mesh.setMatrixAt(i, _matrix);
+        dustPool.matrixDirty = true;
+        continue;
+      }
+
+      const d = Math.exp(-dustPool.drag[i] * dt);
+      dustPool.vx[i] *= d;
+      dustPool.vy[i] = dustPool.vy[i] * d - dustPool.gravity[i] * dt * 0.25;
+      dustPool.vz[i] *= d;
+
+      dustPool.px[i] += dustPool.vx[i] * dt;
+      dustPool.py[i] = Math.max(0.05, dustPool.py[i] + dustPool.vy[i] * dt);
+      dustPool.pz[i] += dustPool.vz[i] * dt;
+
+      dustPool.rx[i] += dustPool.avx[i] * dt;
+      dustPool.ry[i] += dustPool.avy[i] * dt;
+      dustPool.rz[i] += dustPool.avz[i] * dt;
+
+      // Puff grows rapidly then softly shrinks out
+      const grow = t < 0.28 ? lerpScalar(0.35, 1.35, t / 0.28) : lerpScalar(1.35, 0.0, (t - 0.28) / 0.72);
+      const s = dustPool.baseScale[i] * Math.max(0.001, grow);
+
+      _pos.set(dustPool.px[i], dustPool.py[i], dustPool.pz[i]);
+      _euler.set(dustPool.rx[i], dustPool.ry[i], dustPool.rz[i]);
+      _quat.setFromEuler(_euler);
+      _scale.set(s, s * 0.75, s);
+      _matrix.compose(_pos, _quat, _scale);
+      dustPool.mesh.setMatrixAt(i, _matrix);
+    }
+    if (any || dustPool.matrixDirty) {
+      dustPool.mesh.instanceMatrix.needsUpdate = true;
+      dustPool.matrixDirty = false;
+    }
+    if (dustPool.colorDirty && dustPool.mesh.instanceColor) {
+      dustPool.mesh.instanceColor.needsUpdate = true;
+      dustPool.colorDirty = false;
+    }
+  }
+
+  function stepSparks(dt) {
+    let any = false;
+    for (let i = 0; i < sparkPool.max; i++) {
+      if (!sparkPool.active[i]) continue;
+      any = true;
+      sparkPool.age[i] += dt;
+      const t = sparkPool.age[i] / sparkPool.life[i];
+      if (t >= 1) {
+        sparkPool.active[i] = 0;
+        _pos.set(0, -100, 0);
+        _quat.identity();
+        _matrix.compose(_pos, _quat, _hideScale);
+        sparkPool.mesh.setMatrixAt(i, _matrix);
+        sparkPool.matrixDirty = true;
+        continue;
+      }
+
+      const d = Math.exp(-sparkPool.drag[i] * dt);
+      sparkPool.vx[i] *= d;
+      sparkPool.vy[i] = sparkPool.vy[i] * d - sparkPool.gravity[i] * dt;
+      sparkPool.vz[i] *= d;
+
+      sparkPool.px[i] += sparkPool.vx[i] * dt;
+      sparkPool.py[i] += sparkPool.vy[i] * dt;
+      sparkPool.pz[i] += sparkPool.vz[i] * dt;
+
+      if (sparkPool.py[i] < 0.03) {
+        sparkPool.py[i] = 0.03;
+        sparkPool.vy[i] = Math.abs(sparkPool.vy[i]) * 0.35;
+      }
+
+      // Align streak along velocity vector
+      _dir.set(sparkPool.vx[i], sparkPool.vy[i], sparkPool.vz[i]);
+      const speed = _dir.length();
+      if (speed > 0.05) {
+        _dir.multiplyScalar(1 / speed);
+        _quat.setFromUnitVectors(_up, _dir);
+      } else {
+        _quat.identity();
+      }
+
+      const fade = 1 - t * t;
+      const stretch = clamp(0.6 + speed * 0.14, 0.5, 2.8);
+      const s = sparkPool.baseScale[i] * fade;
+
+      _pos.set(sparkPool.px[i], sparkPool.py[i], sparkPool.pz[i]);
+      _scale.set(s * 0.85, s * stretch, s * 0.85);
+      _matrix.compose(_pos, _quat, _scale);
+      sparkPool.mesh.setMatrixAt(i, _matrix);
+    }
+    if (any || sparkPool.matrixDirty) {
+      sparkPool.mesh.instanceMatrix.needsUpdate = true;
+      sparkPool.matrixDirty = false;
+    }
+    if (sparkPool.colorDirty && sparkPool.mesh.instanceColor) {
+      sparkPool.mesh.instanceColor.needsUpdate = true;
+      sparkPool.colorDirty = false;
+    }
+  }
+
+  function stepConfetti(dt, tNow) {
+    let any = false;
+    for (let i = 0; i < confettiPool.max; i++) {
+      if (!confettiPool.active[i]) continue;
+      any = true;
+      confettiPool.age[i] += dt;
+      const t = confettiPool.age[i] / confettiPool.life[i];
+      if (t >= 1) {
+        confettiPool.active[i] = 0;
+        _pos.set(0, -100, 0);
+        _quat.identity();
+        _matrix.compose(_pos, _quat, _hideScale);
+        confettiPool.mesh.setMatrixAt(i, _matrix);
+        confettiPool.matrixDirty = true;
+        continue;
+      }
+
+      const d = Math.exp(-confettiPool.drag[i] * dt);
+      const ph = confettiPool.phase[i];
+      const sway = Math.sin(tNow * 5.2 + ph) * 2.1;
+
+      confettiPool.vx[i] = confettiPool.vx[i] * d + sway * dt;
+      confettiPool.vy[i] = Math.max(-2.7, confettiPool.vy[i] * d - confettiPool.gravity[i] * dt);
+      confettiPool.vz[i] = confettiPool.vz[i] * d + Math.cos(tNow * 4.1 + ph) * 1.4 * dt;
+
+      confettiPool.px[i] += confettiPool.vx[i] * dt;
+      confettiPool.py[i] += confettiPool.vy[i] * dt;
+      confettiPool.pz[i] += confettiPool.vz[i] * dt;
+
+      if (confettiPool.py[i] < 0.04) {
+        confettiPool.py[i] = 0.04;
+        confettiPool.vy[i] = 0;
+        confettiPool.vx[i] *= 0.6;
+        confettiPool.vz[i] *= 0.6;
+        confettiPool.avx[i] *= 0.5;
+        confettiPool.avy[i] *= 0.5;
+        confettiPool.avz[i] *= 0.5;
+      } else {
+        confettiPool.rx[i] += confettiPool.avx[i] * dt;
+        confettiPool.ry[i] += confettiPool.avy[i] * dt;
+        confettiPool.rz[i] += confettiPool.avz[i] * dt;
+      }
+
+      const shrink = t > 0.78 ? (1 - t) / 0.22 : 1.0;
+      const s = confettiPool.baseScale[i] * Math.max(0.001, shrink);
+
+      _pos.set(confettiPool.px[i], confettiPool.py[i], confettiPool.pz[i]);
+      _euler.set(confettiPool.rx[i], confettiPool.ry[i], confettiPool.rz[i]);
+      _quat.setFromEuler(_euler);
+      _scale.set(s, s, s);
+      _matrix.compose(_pos, _quat, _scale);
+      confettiPool.mesh.setMatrixAt(i, _matrix);
+    }
+    if (any || confettiPool.matrixDirty) {
+      confettiPool.mesh.instanceMatrix.needsUpdate = true;
+      confettiPool.matrixDirty = false;
+    }
+    if (confettiPool.colorDirty && confettiPool.mesh.instanceColor) {
+      confettiPool.mesh.instanceColor.needsUpdate = true;
+      confettiPool.colorDirty = false;
+    }
+  }
+
+  function stepWood(dt) {
+    let any = false;
+    for (let i = 0; i < woodPool.max; i++) {
+      if (!woodPool.active[i]) continue;
+      any = true;
+      woodPool.age[i] += dt;
+      const t = woodPool.age[i] / woodPool.life[i];
+      if (t >= 1) {
+        woodPool.active[i] = 0;
+        _pos.set(0, -100, 0);
+        _quat.identity();
+        _matrix.compose(_pos, _quat, _hideScale);
+        woodPool.mesh.setMatrixAt(i, _matrix);
+        woodPool.matrixDirty = true;
+        continue;
+      }
+
+      const d = Math.exp(-woodPool.drag[i] * dt);
+      woodPool.vx[i] *= d;
+      woodPool.vy[i] = woodPool.vy[i] * d - woodPool.gravity[i] * dt;
+      woodPool.vz[i] *= d;
+
+      woodPool.px[i] += woodPool.vx[i] * dt;
+      woodPool.py[i] += woodPool.vy[i] * dt;
+      woodPool.pz[i] += woodPool.vz[i] * dt;
+
+      if (woodPool.py[i] < 0.04) {
+        woodPool.py[i] = 0.04;
+        woodPool.vy[i] = Math.abs(woodPool.vy[i]) * 0.42;
+        woodPool.vx[i] *= 0.72;
+        woodPool.vz[i] *= 0.72;
+      }
+
+      woodPool.rx[i] += woodPool.avx[i] * dt;
+      woodPool.ry[i] += woodPool.avy[i] * dt;
+      woodPool.rz[i] += woodPool.avz[i] * dt;
+
+      const shrink = t > 0.72 ? (1 - t) / 0.28 : 1.0;
+      const s = woodPool.baseScale[i] * Math.max(0.001, shrink);
+
+      _pos.set(woodPool.px[i], woodPool.py[i], woodPool.pz[i]);
+      _euler.set(woodPool.rx[i], woodPool.ry[i], woodPool.rz[i]);
+      _quat.setFromEuler(_euler);
+      _scale.set(s, s, s);
+      _matrix.compose(_pos, _quat, _scale);
+      woodPool.mesh.setMatrixAt(i, _matrix);
+    }
+    if (any || woodPool.matrixDirty) {
+      woodPool.mesh.instanceMatrix.needsUpdate = true;
+      woodPool.matrixDirty = false;
+    }
+    if (woodPool.colorDirty && woodPool.mesh.instanceColor) {
+      woodPool.mesh.instanceColor.needsUpdate = true;
+      woodPool.colorDirty = false;
+    }
+  }
+
+  function lerpScalar(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  let clock = 0;
+
+  function update(dt) {
+    const safeDt = clamp(dt || 0.016, 0.0001, 0.05);
+    clock += safeDt;
+
+    stepDust(safeDt);
+    stepSparks(safeDt);
+    stepConfetti(safeDt, clock);
+    stepWood(safeDt);
+
+    if (impactRing.visible) {
+      ringAge += safeDt;
+      const t = ringAge / ringLife;
+      if (t >= 1) {
+        impactRing.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        impactRing.scale.setScalar(lerpScalar(0.35, ringMaxScale, ease));
+        ringMat.opacity = (1 - t) * (1 - t) * 0.9;
+      }
+    }
+
+    // Smooth fade-out when trail is no longer actively fed
+    if (!trailActiveLast && trailCount > 0) {
+      trailFade = Math.max(0, trailFade - safeDt * 2.4);
+      trailMat.uniforms.uOpacity.value = trailFade * 0.86;
+      if (trailFade <= 0.01) {
+        clearTrail();
+      }
+    }
+  }
+
+  function reset() {
+    clearPool(dustPool);
+    clearPool(sparkPool);
+    clearPool(confettiPool);
+    clearPool(woodPool);
+    clearTrail();
+    impactRing.visible = false;
+  }
+
+  return {
+    emitDust,
+    emitHitSparks,
+    emitConfetti,
+    emitWoodSplinters,
+    updateTrail,
+    clearTrail,
+    update,
+    reset,
+  };
+}
