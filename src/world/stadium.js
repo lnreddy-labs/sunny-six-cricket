@@ -7,6 +7,7 @@ import {
   createSkyMaterial,
   createSightScreenTexture,
   createSunGlowTexture,
+  createBoundaryMarkerTexture,
 } from './textures.js';
 
 /**
@@ -67,14 +68,15 @@ export function createStadium(scene, config) {
   // ---------------------------------------------------------------------------
   // 2. Sky dome, glowing stylized sun disc & drifting low-poly clouds
   // ---------------------------------------------------------------------------
-  const visualSunDir = new THREE.Vector3(-0.46, 0.25, -0.85).normalize();
+  // Position sun softly in upper center-right open sky, clear of top-left scorebug & scoreboard
+  const visualSunDir = new THREE.Vector3(0.17, 0.30, -0.94).normalize();
   const skyGeo = new THREE.SphereGeometry(220, 32, 20);
   const skyMat = createSkyMaterial(config, visualSunDir);
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.name = 'skyDome';
   group.add(skyDome);
 
-  // Soft radial-gradient billboard sun glow nestled on the golden horizon
+  // Soft radial-gradient billboard sun glow nestled gently in the open golden sky
   const sunGlowTex = createSunGlowTexture();
   const sunDiscGroup = new THREE.Group();
   const sunPos = visualSunDir.clone().multiplyScalar(175);
@@ -87,10 +89,10 @@ export function createStadium(scene, config) {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
-      opacity: 0.9,
+      opacity: 0.56,
     })
   );
-  sunHaloSprite.scale.set(76, 76, 1);
+  sunHaloSprite.scale.set(58, 58, 1);
 
   const sunCoreSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
@@ -99,10 +101,10 @@ export function createStadium(scene, config) {
       blending: THREE.NormalBlending,
       depthWrite: false,
       fog: false,
-      opacity: 0.78,
+      opacity: 0.62,
     })
   );
-  sunCoreSprite.scale.set(28, 28, 1);
+  sunCoreSprite.scale.set(18, 18, 1);
 
   sunDiscGroup.add(sunHaloSprite, sunCoreSprite);
   group.add(sunDiscGroup);
@@ -121,8 +123,8 @@ export function createStadium(scene, config) {
   for (let i = 0; i < 14; i++) {
     const cluster = new THREE.Group();
     const angle = (i / 14) * Math.PI * 2 + rng() * 0.28;
-    const dist = 86 + rng() * 58;
-    const height = 28 + rng() * 26;
+    const dist = 94 + rng() * 54;
+    const height = 39 + rng() * 22;
     const scale = 0.85 + rng() * 0.95;
 
     const puffs = 4 + Math.floor(rng() * 3);
@@ -239,8 +241,10 @@ export function createStadium(scene, config) {
   const ropeGeo = new THREE.BoxGeometry(segLen, 0.19, 0.28);
   const ropeMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.55,
+    roughness: 0.52,
     metalness: 0.05,
+    emissive: new THREE.Color(0xffb430),
+    emissiveIntensity: 0.0,
   });
   const ropeMesh = new THREE.InstancedMesh(ropeGeo, ropeMat, ropeCount);
   ropeMesh.castShadow = true;
@@ -262,6 +266,70 @@ export function createStadium(scene, config) {
   ropeMesh.instanceMatrix.needsUpdate = true;
   if (ropeMesh.instanceColor) ropeMesh.instanceColor.needsUpdate = true;
   group.add(ropeMesh);
+
+  // Subtle crisp boundary distance markers (e.g. "52M") & turf wedges so players feel the SIX target
+  const distLabel = `${Math.round(ropeRadius)}M`;
+  const markerTex = createBoundaryMarkerTexture(distLabel);
+  const markerFaceMat = new THREE.MeshStandardMaterial({
+    map: markerTex,
+    roughness: 0.42,
+    metalness: 0.1,
+    emissive: new THREE.Color(0xffc93c),
+    emissiveIntensity: 0.08,
+  });
+  const markerBodyMat = new THREE.MeshStandardMaterial({
+    color: COLORS.stadiumNavy,
+    roughness: 0.65,
+    metalness: 0.18,
+  });
+  const wedgeTurfMat = new THREE.MeshStandardMaterial({
+    color: COLORS.ropeWhite,
+    roughness: 0.72,
+    metalness: 0.0,
+    emissive: new THREE.Color(0xffc93c),
+    emissiveIntensity: 0.0,
+  });
+
+  // Place markers around the main hitting arc (skip dead-center behind bowler & batter sight-screens)
+  const markerAngles = [
+    -Math.PI * 0.62, // straight long-on
+    -Math.PI * 0.38, // straight long-off
+    -Math.PI * 0.80, // deep mid-wicket
+    -Math.PI * 0.20, // deep extra cover
+    Math.PI * 0.04,  // deep cover / point
+    Math.PI * 0.96,  // square leg
+    Math.PI * 0.26,  // third man flank
+    Math.PI * 0.74,  // fine leg flank
+  ];
+
+  markerAngles.forEach((a) => {
+    const mGroup = new THREE.Group();
+    const mR = ropeRadius + 0.62;
+    mGroup.position.set(Math.cos(a) * mR, 0, Math.sin(a) * mR);
+    mGroup.lookAt(0, 0, 0);
+
+    // Compact A-frame backing block angled nicely up toward the pitch
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.86, 0.26), markerBodyMat);
+    housing.position.set(0, 0.43, 0);
+    housing.rotation.x = -0.26;
+    housing.castShadow = true;
+    mGroup.add(housing);
+
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.82), markerFaceMat);
+    face.position.set(0, 0.44, 0.145);
+    face.rotation.x = -0.26;
+    mGroup.add(face);
+
+    group.add(mGroup);
+
+    // Crisp low turf corner wedge right inside the rope aligned with each distance marker
+    const wMesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.025, 0.42), wedgeTurfMat);
+    const wR = ropeRadius - 0.72;
+    wMesh.position.set(Math.cos(a) * wR, 0.015, Math.sin(a) * wR);
+    wMesh.rotation.y = -a + Math.PI / 2;
+    wMesh.receiveShadow = true;
+    group.add(wMesh);
+  });
 
   // ---------------------------------------------------------------------------
   // 5. Perimeter advertising boards (open gaps behind both sight-screens)
@@ -316,7 +384,7 @@ export function createStadium(scene, config) {
     roughness: 0.85,
     metalness: 0.0,
     emissive: 0xfffdf6,
-    emissiveIntensity: 0.12,
+    emissiveIntensity: 0.16,
   });
   const frameMat = new THREE.MeshStandardMaterial({
     color: COLORS.stadiumNavy,
@@ -824,10 +892,14 @@ export function createStadium(scene, config) {
   // 11. Animation state & public API
   // ---------------------------------------------------------------------------
   let cheerEnergy = 0;
+  let ropePulseEnergy = 0;
   let lastScoreboardSignature = '';
 
   function triggerCrowdCheer(intensity = 1.0) {
     cheerEnergy = Math.min(2.4, Math.max(cheerEnergy, intensity));
+    if (intensity >= 0.8) {
+      ropePulseEnergy = Math.min(2.2, Math.max(ropePulseEnergy, intensity));
+    }
   }
 
   function updateScoreboard(state) {
@@ -845,9 +917,23 @@ export function createStadium(scene, config) {
   }
 
   function update(dt, elapsed = 0) {
-    // Decay crowd cheer energy smoothly
+    // Decay crowd cheer & boundary rope pulse energy smoothly
     if (cheerEnergy > 0.001) {
       cheerEnergy = Math.max(0, cheerEnergy - dt * 0.65);
+    }
+    if (ropePulseEnergy > 0.001) {
+      ropePulseEnergy = Math.max(0, ropePulseEnergy - dt * 0.85);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 14.0);
+      const glow = ropePulseEnergy * (0.45 + 0.55 * pulse);
+      ropeMat.emissiveIntensity = Math.min(1.15, glow * 0.85);
+      markerFaceMat.emissiveIntensity = 0.08 + Math.min(0.65, glow * 0.42);
+      wedgeTurfMat.emissiveIntensity = Math.min(0.7, glow * 0.48);
+      ropeMesh.scale.y = 1.0 + Math.min(0.28, glow * 0.18);
+    } else if (ropeMat.emissiveIntensity !== 0) {
+      ropeMat.emissiveIntensity = 0;
+      markerFaceMat.emissiveIntensity = 0.08;
+      wedgeTurfMat.emissiveIntensity = 0;
+      ropeMesh.scale.y = 1.0;
     }
 
     // Drift puffy clouds slowly around the sky
@@ -894,6 +980,11 @@ export function createStadium(scene, config) {
 
   function reset() {
     cheerEnergy = 0;
+    ropePulseEnergy = 0;
+    ropeMat.emissiveIntensity = 0;
+    markerFaceMat.emissiveIntensity = 0.08;
+    wedgeTurfMat.emissiveIntensity = 0;
+    ropeMesh.scale.y = 1.0;
     lastScoreboardSignature = '';
     scoreboard.draw(null);
   }

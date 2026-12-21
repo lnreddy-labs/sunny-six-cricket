@@ -14,6 +14,24 @@
  */
 
 const SVG = {
+  defend: `
+    <svg class="ss-shot-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9 1.8L3 4.2v4.6c0 3.7 2.5 6.4 6 7.5 3.5-1.1 6-3.8 6-7.5V4.2L9 1.8z" fill="currentColor" fill-opacity="0.18"/>
+      <path d="M6.8 9.2l1.6 1.6 3-3.2" stroke-linecap="round"/>
+    </svg>
+  `,
+  drive: `
+    <svg class="ss-shot-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2.5 9h12.2"/>
+      <path d="M10.4 4.8L14.9 9l-4.5 4.2"/>
+    </svg>
+  `,
+  loft: `
+    <svg class="ss-shot-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2.5 14C4.2 6.8 9.2 4.2 14.5 4.8"/>
+      <path d="M11.6 2.2l3.4 2.7-2.6 3.5"/>
+    </svg>
+  `,
   emblem: `
     <svg class="ss-emblem-badge" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <circle cx="32" cy="32" r="29" fill="#ffc83d" fill-opacity="0.18" stroke="#ffc83d" stroke-width="2.5"/>
@@ -287,31 +305,57 @@ export function createHUD(rootEl, bus, config) {
           <div class="ss-timing-badge" data-role="timing-badge"></div>
         </div>
 
-        <div class="ss-timing-meter" data-role="timing-meter">
-          <div class="ss-meter-header">
-            <span data-role="meter-label">TIMING</span>
-            <span class="ss-meter-sweet-label">SWEET SPOT</span>
+        <div class="ss-meter-slot">
+          <div class="ss-ready-pill is-hidden" data-role="ready-pill" aria-live="polite">
+            <div class="ss-ready-row">
+              <span class="ss-ready-dot"></span>
+              <span class="ss-ready-label">AIM &amp; SELECT SHOT</span>
+              <span class="ss-ready-time ss-tabular" data-role="ready-time"></span>
+            </div>
+            <div class="ss-ready-track">
+              <div class="ss-ready-fill" data-role="ready-fill"></div>
+            </div>
           </div>
-          <div class="ss-meter-track">
-            <div class="ss-meter-fill" data-role="meter-fill"></div>
-            <div class="ss-meter-zone-good"></div>
-            <div class="ss-meter-zone-sweet"></div>
-            <div class="ss-meter-cursor-track" data-role="meter-cursor">
-              <div class="ss-meter-cursor"></div>
+
+          <div class="ss-timing-meter" data-role="timing-meter">
+            <div class="ss-meter-header">
+              <span data-role="meter-label">TIMING</span>
+              <span class="ss-meter-sweet-label" data-role="meter-hint">SWING AT GOLD</span>
+            </div>
+            <div class="ss-meter-track">
+              <div class="ss-meter-zone-early" data-role="meter-zone-early"></div>
+              <div class="ss-meter-zone-late" data-role="meter-zone-late"></div>
+              <div class="ss-meter-zone-good" data-role="meter-zone-good"></div>
+              <div class="ss-meter-zone-sweet" data-role="meter-zone-sweet"></div>
+              <div class="ss-meter-fill" data-role="meter-fill"></div>
+              <div class="ss-meter-ghost is-hidden" data-role="meter-ghost" title="Last swing">
+                <div class="ss-meter-ghost-pin"></div>
+              </div>
+              <div class="ss-meter-cursor-track" data-role="meter-cursor">
+                <div class="ss-meter-cursor"></div>
+              </div>
+            </div>
+            <div class="ss-meter-axis">
+              <span class="ss-axis-early">EARLY</span>
+              <span class="ss-axis-perfect" data-role="meter-axis-perfect">PERFECT</span>
+              <span class="ss-axis-late">LATE</span>
             </div>
           </div>
         </div>
 
         <div class="ss-controls-bar ss-glass" role="group" aria-label="Shot selection">
           <button type="button" class="ss-btn ss-shot-btn" data-shot="defend">
+            ${SVG.defend}
             <span>Defend</span>
             <span class="ss-shot-key">S</span>
           </button>
           <button type="button" class="ss-btn ss-shot-btn is-active" data-shot="drive">
+            ${SVG.drive}
             <span>Drive</span>
             <span class="ss-shot-key">SPACE</span>
           </button>
           <button type="button" class="ss-btn ss-shot-btn" data-shot="loft">
+            ${SVG.loft}
             <span>Loft</span>
             <span class="ss-shot-key">W</span>
           </button>
@@ -397,10 +441,19 @@ export function createHUD(rootEl, bus, config) {
     bannerSub: q('[data-role="banner-sub"]'),
 
     timingBadge: q('[data-role="timing-badge"]'),
+    readyPill: q('[data-role="ready-pill"]'),
+    readyTime: q('[data-role="ready-time"]'),
+    readyFill: q('[data-role="ready-fill"]'),
     timingMeter: q('[data-role="timing-meter"]'),
     meterLabel: q('[data-role="meter-label"]'),
+    meterZoneEarly: q('[data-role="meter-zone-early"]'),
+    meterZoneLate: q('[data-role="meter-zone-late"]'),
+    meterZoneGood: q('[data-role="meter-zone-good"]'),
+    meterZoneSweet: q('[data-role="meter-zone-sweet"]'),
     meterFill: q('[data-role="meter-fill"]'),
+    meterGhost: q('[data-role="meter-ghost"]'),
     meterCursor: q('[data-role="meter-cursor"]'),
+    meterAxisPerfect: q('[data-role="meter-axis-perfect"]'),
 
     shotBtns: Array.from(rootEl.querySelectorAll('.ss-shot-btn')),
     aimNeedle: q('[data-role="aim-needle"]'),
@@ -464,6 +517,10 @@ export function createHUD(rootEl, bus, config) {
   let lastAimKey = '';
   let lastMeterActive = null;
   let lastMeterLabel = '';
+  let lastZonesKey = '';
+  let lastGhostKey = '';
+  let lastReadyVisible = null;
+  let lastReadyTimeText = '';
   let bannerTimer = null;
   let timingTimer = null;
   let matchOverVisible = false;
@@ -553,25 +610,73 @@ export function createHUD(rootEl, bus, config) {
     }, 2050);
   }
 
-  function showTiming(label, quality) {
+  function showTiming(label, quality, offsetMs) {
     const qCls = normalizeQuality(quality);
     if (timingTimer) {
       clearTimeout(timingTimer);
       timingTimer = null;
     }
-    el.timingBadge.textContent = String(label ?? quality ?? '').toUpperCase();
+
+    const baseText = String(label ?? quality ?? '').toUpperCase();
+    const hasOffset = typeof offsetMs === 'number' && Number.isFinite(offsetMs);
+    el.timingBadge.textContent = '';
+
+    const mainSpan = document.createElement('span');
+    mainSpan.textContent = baseText;
+    el.timingBadge.appendChild(mainSpan);
+
+    if (hasOffset && !baseText.includes('MS')) {
+      const rounded = Math.round(offsetMs);
+      const show = qCls === 'early' || qCls === 'late' || Math.abs(rounded) >= 1;
+      if (show) {
+        const sign = rounded > 0 ? '+' : '';
+        const msSpan = document.createElement('span');
+        msSpan.className = 'ss-timing-ms ss-tabular';
+        msSpan.textContent = `${sign}${rounded}ms`;
+        el.timingBadge.appendChild(msSpan);
+      }
+    }
+
     el.timingBadge.className = `ss-timing-badge q-${qCls}`;
     void el.timingBadge.offsetWidth;
     el.timingBadge.classList.add('is-visible');
     timingTimer = setTimeout(() => {
       el.timingBadge.classList.remove('is-visible');
       timingTimer = null;
-    }, 1200);
+    }, 1350);
   }
 
-  function updateTimingMeter(progress, active, deliveryLabel) {
+  function applyMeterZones(sweetSpot, sweetHalf, goodHalf) {
+    const s = Math.max(0.18, Math.min(0.92, sweetSpot));
+    const sw = Math.max(0.02, Math.min(0.14, sweetHalf));
+    const gw = Math.max(sw + 0.03, Math.min(0.24, goodHalf));
+
+    const sweetStart = Math.max(0, s - sw);
+    const sweetEnd = Math.min(1, s + sw);
+    const goodStart = Math.max(0, s - gw);
+    const goodEnd = Math.min(1, s + gw);
+
+    const key = `${s.toFixed(3)}|${sw.toFixed(3)}|${gw.toFixed(3)}`;
+    if (key === lastZonesKey) return;
+    lastZonesKey = key;
+
+    el.meterZoneEarly.style.width = `${(goodStart * 100).toFixed(2)}%`;
+    el.meterZoneLate.style.left = `${(goodEnd * 100).toFixed(2)}%`;
+    el.meterZoneLate.style.width = `${((1 - goodEnd) * 100).toFixed(2)}%`;
+
+    el.meterZoneGood.style.left = `${(goodStart * 100).toFixed(2)}%`;
+    el.meterZoneGood.style.width = `${((goodEnd - goodStart) * 100).toFixed(2)}%`;
+
+    el.meterZoneSweet.style.left = `${(sweetStart * 100).toFixed(2)}%`;
+    el.meterZoneSweet.style.width = `${((sweetEnd - sweetStart) * 100).toFixed(2)}%`;
+
+    el.meterAxisPerfect.style.left = `${(s * 100).toFixed(2)}%`;
+  }
+
+  function updateTimingMeter(progress, active, deliveryLabel, options = {}) {
     const clamped = Math.max(0, Math.min(1, Number(progress) || 0));
     const isActive = Boolean(active);
+    const opts = options && typeof options === 'object' ? options : {};
 
     if (isActive !== lastMeterActive) {
       lastMeterActive = isActive;
@@ -582,6 +687,30 @@ export function createHUD(rootEl, bus, config) {
     if (nextLabel !== lastMeterLabel) {
       lastMeterLabel = nextLabel;
       el.meterLabel.textContent = nextLabel;
+    }
+
+    const sweetSpot = typeof opts.sweetSpot === 'number' && Number.isFinite(opts.sweetSpot)
+      ? opts.sweetSpot
+      : 0.78;
+    const sweetHalf = typeof opts.sweetHalfWidth === 'number' && Number.isFinite(opts.sweetHalfWidth)
+      ? opts.sweetHalfWidth
+      : 0.055;
+    const goodHalf = typeof opts.goodHalfWidth === 'number' && Number.isFinite(opts.goodHalfWidth)
+      ? opts.goodHalfWidth
+      : 0.145;
+    applyMeterZones(sweetSpot, sweetHalf, goodHalf);
+
+    const hasGhost = typeof opts.lastSwingProgress === 'number' && Number.isFinite(opts.lastSwingProgress);
+    const gPos = hasGhost ? Math.max(0, Math.min(1, opts.lastSwingProgress)) : 0;
+    const gQual = hasGhost && opts.lastSwingQuality ? normalizeQuality(opts.lastSwingQuality) : 'miss';
+    const ghostKey = `${hasGhost}|${gPos.toFixed(3)}|${gQual}`;
+    if (ghostKey !== lastGhostKey) {
+      lastGhostKey = ghostKey;
+      el.meterGhost.classList.toggle('is-hidden', !hasGhost);
+      if (hasGhost) {
+        el.meterGhost.className = `ss-meter-ghost g-${gQual}`;
+        el.meterGhost.style.left = `${(gPos * 100).toFixed(2)}%`;
+      }
     }
 
     el.meterFill.style.transform = `scaleX(${clamped.toFixed(4)})`;
@@ -741,12 +870,42 @@ export function createHUD(rootEl, bus, config) {
       el.aimText.textContent = aimLabel;
     }
 
+    // READY pre-ball setup pill (shows breathing room to aim & pick shot)
+    const showReady = phase === STATES.READY;
+    if (showReady !== lastReadyVisible) {
+      lastReadyVisible = showReady;
+      el.readyPill.classList.toggle('is-hidden', !showReady);
+    }
+    if (showReady) {
+      const hasRem = typeof extra?.readyRemaining === 'number' && Number.isFinite(extra.readyRemaining);
+      const timeText = hasRem ? `${Math.max(0, extra.readyRemaining).toFixed(1)}s` : '';
+      if (timeText !== lastReadyTimeText) {
+        lastReadyTimeText = timeText;
+        el.readyTime.textContent = timeText;
+      }
+      const prog = typeof extra?.readyProgress === 'number' && Number.isFinite(extra.readyProgress)
+        ? Math.max(0, Math.min(1, extra.readyProgress))
+        : 0;
+      el.readyFill.style.transform = `scaleX(${(1 - prog).toFixed(4)})`;
+    }
+
     // Hide timing meter cleanly outside active delivery phases when not driven by extra
     if (phase !== STATES.RUNUP && phase !== STATES.BALL_FLIGHT && lastMeterActive) {
       updateTimingMeter(0, false, '');
     } else if (typeof extra?.timingProgress === 'number') {
       const meterLabel = delivery ? `${String(delivery.label || delivery.type || '').toUpperCase()}` : 'TIMING';
-      updateTimingMeter(extra.timingProgress, phase === STATES.RUNUP || phase === STATES.BALL_FLIGHT, meterLabel);
+      updateTimingMeter(
+        extra.timingProgress,
+        phase === STATES.RUNUP || phase === STATES.BALL_FLIGHT,
+        meterLabel,
+        extra.timingOptions || {
+          sweetSpot: extra.sweetSpot ?? extra.timingWindow?.sweetSpotProgress ?? delivery?.sweetSpotProgress,
+          sweetHalfWidth: extra.sweetHalfWidth ?? extra.timingWindow?.perfectHalfProgress,
+          goodHalfWidth: extra.goodHalfWidth ?? extra.timingWindow?.goodHalfProgress,
+          lastSwingProgress: extra.lastSwingProgress,
+          lastSwingQuality: extra.lastSwingQuality,
+        },
+      );
     }
   }
 

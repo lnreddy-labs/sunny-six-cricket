@@ -1,20 +1,48 @@
 import * as THREE from 'three';
 
+/**
+ * Shared timing geometry so the HUD sweet-spot meter aligns 1:1 with physics.
+ * - Release (z = bowlerReleaseZ) -> idealContactZ maps to [0.16 .. 0.78]
+ * - idealContactZ -> pastStumpZ (stumps + 1.35m) maps to [0.78 .. 1.00]
+ */
+export const TIMING_CONSTANTS = {
+  sweetSpotProgress: 0.78,
+  releaseProgress: 0.16,
+  idealContactZ: 8.75,
+  maxPerfectZ: 9.25, // Hard cutoff: ball past batter crease can NEVER be PERFECT
+  maxGoodZ: 9.75,    // Ball near stumps can at best be LATE
+  maxHitZ: 10.18,    // Behind stumps = strict MISS
+  meterPastZ: 11.45, // Right end of meter bar
+  chill: {
+    perfectHalfSec: 0.06,
+    goodHalfSec: 0.13,
+    edgeHalfSec: 0.215,
+  },
+  pro: {
+    perfectHalfSec: 0.045,
+    goodHalfSec: 0.1,
+    edgeHalfSec: 0.175,
+  },
+};
+
 const SHOT_VISUALS = {
   defend: {
     color: 0x38d9a9, // soft teal
-    lengthScale: 0.62,
-    opacity: 0.78,
+    lengthScale: 0.6,
+    opacity: 0.82,
+    fanOpacity: 0.18,
   },
   drive: {
     color: 0x2ecc71, // bright emerald
-    lengthScale: 1.0,
-    opacity: 0.88,
+    lengthScale: 1.02,
+    opacity: 0.9,
+    fanOpacity: 0.28,
   },
   loft: {
     color: 0xffb703, // fiery gold
-    lengthScale: 1.38,
-    opacity: 0.94,
+    lengthScale: 1.44,
+    opacity: 0.96,
+    fanOpacity: 0.56,
   },
 };
 
@@ -23,8 +51,53 @@ function randRange(min, max) {
 }
 
 /**
- * Builds the sleek diegetic shot-aim arrow ribbon on the ground near the batter.
- * Origin sits at batter's stance; local -Z points straight down the pitch toward the bowler.
+ * Returns the exact timing window config for the current difficulty.
+ */
+export function getTimingWindow(state, config) {
+  const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
+  const spec = TIMING_CONSTANTS[diffKey];
+  const releaseZ = config?.PITCH?.bowlerReleaseZ ?? -9.2;
+  const distToIdeal = TIMING_CONSTANTS.idealContactZ - releaseZ;
+  const spanProgress = TIMING_CONSTANTS.sweetSpotProgress - TIMING_CONSTANTS.releaseProgress;
+  // Approximate progress delta using representative ball speed (~18 m/s) for meter band display
+  const refSpeed = 18.0;
+  return {
+    sweetSpotProgress: TIMING_CONSTANTS.sweetSpotProgress,
+    releaseProgress: TIMING_CONSTANTS.releaseProgress,
+    idealContactZ: TIMING_CONSTANTS.idealContactZ,
+    perfectHalfSec: spec.perfectHalfSec,
+    goodHalfSec: spec.goodHalfSec,
+    edgeHalfSec: spec.edgeHalfSec,
+    perfectHalfProgress: (spec.perfectHalfSec * refSpeed / distToIdeal) * spanProgress,
+    goodHalfProgress: (spec.goodHalfSec * refSpeed / distToIdeal) * spanProgress,
+  };
+}
+
+/**
+ * Maps ball position along the pitch onto normalized meter progress [0..1],
+ * matching SWEET_SPOT_PROGRESS (0.78) at idealContactZ (8.75m) 1:1.
+ */
+export function getTimingProgress(ballState, delivery, config) {
+  if (!ballState || !ballState.active) return 0;
+  const releaseZ = config?.PITCH?.bowlerReleaseZ ?? -9.2;
+  const idealZ = TIMING_CONSTANTS.idealContactZ;
+  const z = ballState.pos.z;
+
+  if (z <= idealZ) {
+    const t = THREE.MathUtils.clamp((z - releaseZ) / Math.max(0.01, idealZ - releaseZ), 0, 1);
+    return TIMING_CONSTANTS.releaseProgress + t * (TIMING_CONSTANTS.sweetSpotProgress - TIMING_CONSTANTS.releaseProgress);
+  }
+  const past = THREE.MathUtils.clamp(
+    (z - idealZ) / Math.max(0.01, TIMING_CONSTANTS.meterPastZ - idealZ),
+    0,
+    1
+  );
+  return TIMING_CONSTANTS.sweetSpotProgress + past * (1 - TIMING_CONSTANTS.sweetSpotProgress);
+}
+
+/**
+ * Builds the sleek diegetic shot-aim arrow ribbon, chevron, and loft power-arc fan
+ * on the ground near the batter.
  */
 function createAimArrowMesh(scene, config) {
   const group = new THREE.Group();
@@ -34,21 +107,20 @@ function createAimArrowMesh(scene, config) {
   const shaftShape = new THREE.Shape();
   shaftShape.moveTo(-0.11, 0.45);
   shaftShape.lineTo(0.11, 0.45);
-  shaftShape.lineTo(0.08, 2.35);
-  shaftShape.lineTo(0.27, 2.35);
-  shaftShape.lineTo(0.0, 2.95);
-  shaftShape.lineTo(-0.27, 2.35);
-  shaftShape.lineTo(-0.08, 2.35);
+  shaftShape.lineTo(0.085, 2.38);
+  shaftShape.lineTo(0.28, 2.38);
+  shaftShape.lineTo(0.0, 3.0);
+  shaftShape.lineTo(-0.28, 2.38);
+  shaftShape.lineTo(-0.085, 2.38);
   shaftShape.closePath();
 
   const arrowGeo = new THREE.ShapeGeometry(shaftShape);
-  // Rotate so 2D +Y maps to 3D -Z (straight down pitch toward bowler)
   arrowGeo.rotateX(-Math.PI / 2);
 
   const arrowMat = new THREE.MeshBasicMaterial({
     color: 0x2ecc71,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -58,14 +130,14 @@ function createAimArrowMesh(scene, config) {
   arrowMesh.renderOrder = 2;
   group.add(arrowMesh);
 
-  // Secondary stylized chevron tucked inside the tip for extra crisp readability
+  // Secondary stylized chevron tucked inside the arrow for crisp readability
   const chevShape = new THREE.Shape();
   chevShape.moveTo(-0.28, 1.55);
-  chevShape.lineTo(0.0, 2.02);
+  chevShape.lineTo(0.0, 2.04);
   chevShape.lineTo(0.28, 1.55);
-  chevShape.lineTo(0.21, 1.43);
+  chevShape.lineTo(0.2, 1.42);
   chevShape.lineTo(0.0, 1.79);
-  chevShape.lineTo(-0.21, 1.43);
+  chevShape.lineTo(-0.2, 1.42);
   chevShape.closePath();
 
   const chevGeo = new THREE.ShapeGeometry(chevShape);
@@ -73,7 +145,7 @@ function createAimArrowMesh(scene, config) {
   const chevMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.78,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -84,13 +156,13 @@ function createAimArrowMesh(scene, config) {
   chevMesh.renderOrder = 3;
   group.add(chevMesh);
 
-  // Subtle curved arc strip at batter's feet showing available aim fan
-  const arcGeo = new THREE.RingGeometry(0.62, 0.72, 32, 1, Math.PI * 0.5 - 1.15, 2.3);
+  // Subtle curved aim fan strip at batter's feet showing full shot arc
+  const arcGeo = new THREE.RingGeometry(0.62, 0.74, 36, 1, Math.PI * 0.5 - 1.15, 2.3);
   arcGeo.rotateX(-Math.PI / 2);
   const arcMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.25,
+    opacity: 0.28,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -101,8 +173,35 @@ function createAimArrowMesh(scene, config) {
   arcMesh.renderOrder = 1;
   group.add(arcMesh);
 
+  // Outer golden LOFT power-arc ribbon (sweeps smoothly along aim angle)
+  const powerArcGeo = new THREE.RingGeometry(3.55, 3.85, 24, 1, Math.PI * 0.5 - 0.36, 0.72);
+  powerArcGeo.rotateX(-Math.PI / 2);
+  const powerArcMat = new THREE.MeshBasicMaterial({
+    color: 0xffc93c,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const powerArc = new THREE.Mesh(powerArcGeo, powerArcMat);
+  powerArc.position.y = 0.002;
+  powerArc.renderOrder = 1;
+  group.add(powerArc);
+
   scene.add(group);
-  return { group, arrowMesh, arrowMat, chevMesh, chevMat, arcMesh, arcMat };
+  return {
+    group,
+    arrowMesh,
+    arrowMat,
+    chevMesh,
+    chevMat,
+    arcMesh,
+    arcMat,
+    powerArc,
+    powerArcMat,
+  };
 }
 
 /**
@@ -127,7 +226,7 @@ export function createBattingController(scene, config) {
     }
   }
 
-  function updateAimArrow(aimAngle, shotType, visible, elapsed) {
+  function updateAimArrow(aimAngle, shotType, visible, elapsed, phase = null) {
     if (typeof aimAngle === 'number') {
       currentAim = THREE.MathUtils.clamp(aimAngle, -maxAim, maxAim);
     }
@@ -139,64 +238,81 @@ export function createBattingController(scene, config) {
     if (!visible) return;
 
     // Smooth angle & scale interpolation
-    displayAim += (currentAim - displayAim) * 0.24;
+    displayAim += (currentAim - displayAim) * 0.28;
     const visual = SHOT_VISUALS[currentShotType] || SHOT_VISUALS.drive;
-    displayLenScale += (visual.lengthScale - displayLenScale) * 0.2;
+    displayLenScale += (visual.lengthScale - displayLenScale) * 0.22;
 
     // Positive aimAngle = off side (+X, RIGHT when facing -Z).
-    // Around +Y in right-handed coords, rotating local -Z toward +X is a NEGATIVE Y rotation.
     arrow.arrowMesh.rotation.y = -displayAim;
     arrow.chevMesh.rotation.y = -displayAim;
+    arrow.powerArc.rotation.y = -displayAim;
 
-    const pulse = 1.0 + 0.045 * Math.sin(elapsed * 5.2);
+    const isReady = phase === config.STATES?.READY;
+    const pulseSpeed = isReady ? 6.2 : 4.8;
+    const pulse = 1.0 + (isReady ? 0.065 : 0.04) * Math.sin(elapsed * pulseSpeed);
     arrow.arrowMesh.scale.set(1, 1, displayLenScale * pulse);
     arrow.chevMesh.scale.set(1, 1, displayLenScale * pulse);
     arrow.chevMesh.position.z = -0.1 * Math.sin(elapsed * 6.5);
 
     arrow.arrowMat.color.setHex(visual.color);
-    arrow.arrowMat.opacity = visual.opacity * (0.88 + 0.12 * Math.sin(elapsed * 4.5));
+    arrow.arrowMat.opacity = visual.opacity * (isReady ? 0.94 + 0.06 * Math.sin(elapsed * 6.2) : 0.88 + 0.12 * Math.sin(elapsed * 4.5));
+    arrow.arcMat.color.setHex(isReady ? visual.color : 0xffffff);
+    arrow.arcMat.opacity = visual.fanOpacity * (isReady ? 1.15 : 0.85);
+
+    // Show sweeping golden power arc on LOFT so six intent feels awesome
+    if (currentShotType === 'loft') {
+      const arcPulse = 0.55 + 0.25 * Math.sin(elapsed * 6.5);
+      arrow.powerArcMat.opacity = arcPulse;
+      arrow.powerArc.scale.setScalar(1.0 + 0.05 * Math.sin(elapsed * 6.5));
+    } else {
+      arrow.powerArcMat.opacity *= 0.78;
+    }
   }
 
   /**
    * Evaluates a swing attempt against the current ball state and delivery.
-   * Returns { hit, quality, launchVel, impactPos }.
+   * Returns { hit, quality, launchVel, impactPos, timingErrorMs, sweetSpotProgress, swingProgressAtHit }.
+   *
+   * timingErrorMs: negative = EARLY, positive = LATE, 0 = dead center at idealContactZ.
    */
   function attemptSwing(ballState, delivery, state) {
+    const sweetSpotProgress = TIMING_CONSTANTS.sweetSpotProgress;
     if (!ballState || !ballState.active || ballState.wasHit) {
       return {
         hit: false,
         quality: 'MISS',
         launchVel: null,
         impactPos: null,
+        timingErrorMs: null,
+        sweetSpotProgress,
+        swingProgressAtHit: null,
       };
     }
 
-    const idealZ = config.PITCH.idealHitZ;
-    const dz = idealZ - ballState.pos.z; // >0 = ball hasn't arrived (EARLY), <0 = past batter (LATE)
+    const idealZ = TIMING_CONSTANTS.idealContactZ;
     const vz = Math.max(8, ballState.vel.z);
-    const dtTiming = dz / vz; // seconds away from sweet spot
+    // Positive = LATE (past idealContactZ), Negative = EARLY (still short of idealContactZ)
+    const timingErrorSec = (ballState.pos.z - idealZ) / vz;
+    const timingErrorMs = Math.round(timingErrorSec * 1000);
+    const swingProgressAtHit = getTimingProgress(ballState, delivery, config);
 
     const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
-    const windowScale = config.DIFFICULTY?.[diffKey]?.timingWindowScale ?? 1.0;
+    const spec = TIMING_CONSTANTS[diffKey];
 
-    const perfectWin = 0.072 * windowScale;
-    const goodWin = 0.155 * windowScale;
-    const edgeWin = 0.265 * windowScale;
-
-    // Too far away down pitch or already behind stumps
-    const tooEarly = ballState.pos.z < 2.2;
-    const tooLate = ballState.pos.z > config.PITCH.batterStumpZ + 0.32;
-    const absDt = Math.abs(dtTiming);
+    const tooEarly = ballState.pos.z < 3.4;
+    const tooLate = ballState.pos.z > TIMING_CONSTANTS.maxHitZ;
+    const absErr = Math.abs(timingErrorSec);
     const lateralMiss = Math.abs(ballState.pos.x) > 1.75;
 
     let quality = 'MISS';
     if (!tooEarly && !tooLate && !lateralMiss) {
-      if (absDt <= perfectWin) {
+      if (absErr <= spec.perfectHalfSec && ballState.pos.z <= TIMING_CONSTANTS.maxPerfectZ) {
+        // Strict: ball past batter crease or way outside off cannot be PERFECT
         quality = Math.abs(ballState.pos.x) > 1.05 ? 'GOOD' : 'PERFECT';
-      } else if (absDt <= goodWin) {
+      } else if (absErr <= spec.goodHalfSec && ballState.pos.z <= TIMING_CONSTANTS.maxGoodZ) {
         quality = 'GOOD';
-      } else if (absDt <= edgeWin) {
-        quality = dtTiming > 0 ? 'EARLY' : 'LATE';
+      } else if (absErr <= spec.edgeHalfSec) {
+        quality = timingErrorSec < 0 ? 'EARLY' : 'LATE';
       }
     }
 
@@ -206,6 +322,9 @@ export function createBattingController(scene, config) {
         quality: 'MISS',
         launchVel: null,
         impactPos: ballState.pos.clone(),
+        timingErrorMs,
+        sweetSpotProgress,
+        swingProgressAtHit,
       };
     }
 
@@ -226,40 +345,43 @@ export function createBattingController(scene, config) {
       // Late swing slices slightly off-side (+X)
       shotAngle += randRange(0.18, 0.38);
     } else if (quality === 'GOOD') {
-      shotAngle += randRange(-0.07, 0.07);
+      shotAngle += randRange(-0.06, 0.06);
     } else {
       shotAngle += randRange(-0.025, 0.025);
     }
 
-    // Clamp softly inside wide cricket shot arc (so edges can go behind square)
     shotAngle = THREE.MathUtils.clamp(shotAngle, -1.42, 1.42);
 
-    // Slight bonus exit velocity against faster deliveries
-    const ballSpeedBonus = THREE.MathUtils.clamp((vz - 15) * 0.18, -0.5, 1.5);
+    // Subtle exit speed bonus on pace vs spin (never penalize slow spin into missing the rope!)
+    const paceBonus = THREE.MathUtils.clamp((vz - 16) * 0.14, 0, 1.2);
+    const isHardBall = delivery?.type === 'BOUNCER' || delivery?.type === 'YORKER';
 
     if (shotType === 'loft') {
       if (quality === 'PERFECT') {
-        speed = randRange(36.2, 39.2) + ballSpeedBonus;
-        elevDeg = randRange(33, 39);
+        // Guaranteed towering SIX across ALL 5 delivery types (70–90m carry, 15–23m apex)
+        speed = randRange(38.0, 41.5) + paceBonus;
+        elevDeg = randRange(37, 43);
       } else if (quality === 'GOOD') {
-        speed = randRange(31.5, 34.8) + ballSpeedBonus * 0.7;
-        elevDeg = randRange(30, 36);
+        // Clean SIX on FAST/SWING/SPIN; edge-of-the-rope thriller on BOUNCER/YORKER
+        const hardScale = isHardBall ? 0.945 : 1.0;
+        speed = randRange(35.2, 38.0) * hardScale + paceBonus * 0.5;
+        elevDeg = randRange(35, 41);
       } else {
-        // Mistimed loft pops up into a dramatic catchable skier!
-        speed = randRange(19.5, 25.5);
-        elevDeg = randRange(44, 56);
+        // EARLY / LATE mistimed loft drops inside the rope (38–50m carry) -> caught / 2 / 4
+        speed = randRange(27.5, 31.0);
+        elevDeg = randRange(44, 52);
       }
     } else if (shotType === 'drive') {
       if (quality === 'PERFECT') {
-        speed = randRange(33.2, 36.8) + ballSpeedBonus;
-        elevDeg = randRange(7, 12);
+        // Blistering flat rocket across the grass for FOUR!
+        speed = randRange(33.5, 36.8) + paceBonus;
+        elevDeg = randRange(7, 11);
       } else if (quality === 'GOOD') {
-        speed = randRange(25.8, 29.8) + ballSpeedBonus * 0.7;
-        elevDeg = randRange(6, 12);
+        speed = randRange(26.2, 29.8) + paceBonus * 0.6;
+        elevDeg = randRange(6, 11);
       } else {
-        // Mistimed drive gives a playable grounder or subtle pop
         speed = randRange(15.5, 21.0);
-        elevDeg = Math.random() < 0.35 ? randRange(22, 32) : randRange(3, 9);
+        elevDeg = Math.random() < 0.35 ? randRange(22, 30) : randRange(3, 9);
       }
     } else {
       // defend
@@ -271,11 +393,11 @@ export function createBattingController(scene, config) {
         elevDeg = randRange(1, 5);
       } else {
         speed = randRange(5.5, 8.8);
-        elevDeg = Math.random() < 0.25 ? randRange(18, 28) : randRange(2, 7);
+        elevDeg = Math.random() < 0.25 ? randRange(18, 26) : randRange(2, 7);
       }
     }
 
-    // Extra bouncer penalty if player plays a flat drive without timing
+    // Extra bouncer kick if player drives off the front foot with poor timing
     if (delivery?.type === 'BOUNCER' && shotType === 'drive' && (quality === 'EARLY' || quality === 'LATE')) {
       elevDeg += 10;
       speed *= 0.9;
@@ -292,7 +414,7 @@ export function createBattingController(scene, config) {
     const impactPos = ballState.pos.clone();
     impactPos.y = Math.max(0.28, impactPos.y);
 
-    // Update ball state cleanly so bounce count & travel dist track the hit ONLY
+    // Update ball state cleanly so bounceCount, travelDist & peakHeight track the hit ONLY
     ballState.pos.copy(impactPos);
     ballState.vel.copy(launchVel);
     ballState.spin.set(0, 0, 0);
@@ -304,12 +426,16 @@ export function createBattingController(scene, config) {
     ballState.hitOrigin = impactPos.clone();
     ballState.travelDist = 0;
     ballState.maxHeight = impactPos.y;
+    ballState.peakHeight = impactPos.y;
 
     return {
       hit: true,
       quality,
       launchVel,
       impactPos,
+      timingErrorMs,
+      sweetSpotProgress,
+      swingProgressAtHit,
     };
   }
 
@@ -326,6 +452,9 @@ export function createBattingController(scene, config) {
     setShotType,
     attemptSwing,
     updateAimArrow,
+    getTimingProgress: (ballState, delivery) => getTimingProgress(ballState, delivery, config),
+    getTimingWindow: (state) => getTimingWindow(state, config),
+    sweetSpotProgress: TIMING_CONSTANTS.sweetSpotProgress,
     reset,
   };
 }

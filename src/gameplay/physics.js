@@ -7,14 +7,14 @@ import * as THREE from 'three';
 export const PHYSICS_CONSTANTS = {
   gravity: 18.5,
   airDragDelivery: 0.03,
-  airDragHit: 0.055,
+  airDragHit: 0.032,
   pitchRestitution: 0.65,
   turfRestitution: 0.44,
   pitchBounceFriction: 0.96,
   turfBounceFriction: 0.82,
   turfRollingFriction: 3.15,
   pitchRollingFriction: 1.7,
-  visualScale: 1.38,
+  visualScale: 1.42,
 };
 
 /**
@@ -183,11 +183,11 @@ export function createBallSystem(scene, config) {
   const ballMat = new THREE.MeshStandardMaterial({
     map: colorMap,
     bumpMap,
-    bumpScale: 0.015,
-    roughness: 0.24,
-    metalness: 0.08,
-    emissive: new THREE.Color(0x2a0408),
-    emissiveIntensity: 0.22,
+    bumpScale: 0.018,
+    roughness: 0.2,
+    metalness: 0.06,
+    emissive: new THREE.Color(0x4a060d),
+    emissiveIntensity: 0.28,
   });
 
   const mesh = new THREE.Mesh(ballGeo, ballMat);
@@ -223,6 +223,7 @@ export function createBallSystem(scene, config) {
     wasHit: false,
     passedBatter: false,
     maxHeight: 0,
+    peakHeight: 0,
     travelDist: 0,
     hitSpeed: 0,
     hitOrigin: null,
@@ -268,6 +269,7 @@ export function createBallSystem(scene, config) {
     state.wasHit = false;
     state.passedBatter = false;
     state.maxHeight = pos.y;
+    state.peakHeight = pos.y;
     state.travelDist = 0;
     state.hitSpeed = 0;
     state.hitOrigin = null;
@@ -380,6 +382,7 @@ export function createBallSystem(scene, config) {
     // Track flight & hit metrics
     if (state.pos.y > state.maxHeight) {
       state.maxHeight = state.pos.y;
+      state.peakHeight = state.pos.y;
     }
     if (state.wasHit && state.hitOrigin) {
       state.travelDist = Math.hypot(
@@ -429,6 +432,7 @@ export function createBallSystem(scene, config) {
     state.wasHit = false;
     state.passedBatter = false;
     state.maxHeight = 0;
+    state.peakHeight = 0;
     state.travelDist = 0;
     state.hitSpeed = 0;
     state.hitOrigin = null;

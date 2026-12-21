@@ -172,10 +172,36 @@ export function createParticleSystem(scene, config = {}) {
   });
   const sparkPool = createPool(140, sparkGeo, sparkMat);
 
-  // 3. Confetti (fluttering double-sided paper planes)
-  const confettiGeo = new THREE.PlaneGeometry(0.26, 0.14);
-  const confettiMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+  // 3. Confetti (fluttering double-sided paper planes with camera-near fade so quads NEVER block the lens!)
+  const confettiGeo = new THREE.PlaneGeometry(0.18, 0.10);
+  const confettiMat = new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vColor;
+      varying float vCamDist;
+      void main() {
+        #ifdef USE_INSTANCING_COLOR
+          vColor = instanceColor;
+        #else
+          vColor = vec3(1.0);
+        #endif
+        vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        vCamDist = -mvPos.z;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vCamDist;
+      void main() {
+        // Cleanly fade & discard any confetti piece close to the camera lens
+        float nearFade = smoothstep(2.2, 6.2, vCamDist);
+        if (nearFade < 0.02) discard;
+        gl_FragColor = vec4(vColor, nearFade * 0.94);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
     side: THREE.DoubleSide,
   });
   const confettiPool = createPool(240, confettiGeo, confettiMat);
@@ -220,7 +246,7 @@ export function createParticleSystem(scene, config = {}) {
   }
 
   // ===== Dynamic Crossed Ribbon Trail =====
-  const MAX_TRAIL = 56;
+  const MAX_TRAIL = 68;
   // 2 perpendicular ribbons (horizontal + vertical) => 4 vertices per sample point
   const trailPositions = new Float32Array(MAX_TRAIL * 4 * 3);
   const trailAlphas = new Float32Array(MAX_TRAIL * 4);
@@ -259,10 +285,13 @@ export function createParticleSystem(scene, config = {}) {
   trailGeo.setDrawRange(0, 0);
 
   const trailColor = new THREE.Color('#ffffff');
+  const trailHotColor = new THREE.Color('#fff5c0');
   const trailMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: trailColor },
+      uHotColor: { value: trailHotColor },
       uOpacity: { value: 0.85 },
+      uGlow: { value: 0.45 },
     },
     vertexShader: `
       attribute float aAlpha;
@@ -274,12 +303,14 @@ export function createParticleSystem(scene, config = {}) {
     `,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform vec3 uHotColor;
       uniform float uOpacity;
+      uniform float uGlow;
       varying float vAlpha;
       void main() {
         float a = vAlpha * uOpacity;
         if (a < 0.01) discard;
-        vec3 col = mix(uColor, vec3(1.0, 1.0, 0.96), smoothstep(0.55, 1.0, vAlpha) * 0.45);
+        vec3 col = mix(uColor, uHotColor, smoothstep(0.48, 1.0, vAlpha) * uGlow);
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }
@@ -299,6 +330,9 @@ export function createParticleSystem(scene, config = {}) {
   let trailCount = 0;
   let trailFade = 1.0;
   let trailActiveLast = false;
+  let trailBaseWidth = 0.088;
+  let trailIsComet = false;
+  let cometEmberTimer = 0;
   const _tan = new THREE.Vector3();
   const _sideA = new THREE.Vector3();
   const _sideB = new THREE.Vector3();
@@ -310,11 +344,11 @@ export function createParticleSystem(scene, config = {}) {
       return;
     }
 
-    const baseHalfWidth = 0.088;
+    const baseHalfWidth = trailBaseWidth;
     for (let i = 0; i < trailCount; i++) {
       const t = i / (trailCount - 1); // 0 = tail, 1 = ball head
-      const halfW = baseHalfWidth * (0.08 + 0.92 * Math.pow(t, 0.85));
-      const alpha = Math.pow(t, 1.55);
+      const halfW = baseHalfWidth * (0.08 + 0.92 * Math.pow(t, trailIsComet ? 0.72 : 0.85));
+      const alpha = Math.pow(t, trailIsComet ? 1.25 : 1.55);
 
       const pi = i * 3;
       const cx = trailPts[pi];
@@ -373,18 +407,52 @@ export function createParticleSystem(scene, config = {}) {
     trailGeo.setDrawRange(0, (trailCount - 1) * 12);
   }
 
-  function updateTrail(ballPos, active = false, colorHex) {
+  function emitCometEmber(bx, by, bz) {
+    const pal = sparkPalettes.PERFECT;
+    spawnFromPool(sparkPool, {
+      x: bx + randRange(-0.08, 0.08),
+      y: by + randRange(-0.08, 0.08),
+      z: bz + randRange(-0.08, 0.08),
+      vx: randRange(-1.4, 1.4),
+      vy: randRange(-0.6, 1.8),
+      vz: randRange(-1.4, 1.4),
+      scale: randRange(0.55, 1.15),
+      life: randRange(0.22, 0.42),
+      gravity: 4.5,
+      drag: 2.8,
+      color: pal[(Math.random() * pal.length) | 0],
+    });
+  }
+
+  function updateTrail(ballPos, active = false, colorHex, options) {
     if (colorHex !== undefined && colorHex !== null) {
       trailColor.set(colorHex);
     }
 
     if (!active || !ballPos) {
       trailActiveLast = false;
+      trailIsComet = false;
       return;
     }
 
+    // Automatically upgrade soaring orange/gold SIX trajectories to glowing comet ribbon
+    const hexNum = trailColor.getHex();
+    const isFieryHex = hexNum === 0xff7b29 || hexNum === 0xff9f1c || hexNum === 0xff6b2b || hexNum === 0xffaa00;
+    const isComet = Boolean(
+      (options && (options.comet || options.style === 'comet' || (options.intensity ?? 1) > 1.15)) ||
+      isFieryHex
+    );
+    trailIsComet = isComet;
+    trailBaseWidth = isComet ? 0.165 : 0.092;
+    trailMat.uniforms.uGlow.value = isComet ? 0.72 : 0.45;
+    if (isComet) {
+      trailHotColor.setHex(0xfff6b8);
+    } else {
+      trailHotColor.setHex(0xfffff5);
+    }
+
     trailFade = 1.0;
-    trailMat.uniforms.uOpacity.value = 0.86;
+    trailMat.uniforms.uOpacity.value = isComet ? 0.94 : 0.86;
 
     const bx = ballPos.x;
     const by = ballPos.y;
@@ -396,6 +464,7 @@ export function createParticleSystem(scene, config = {}) {
       trailPts[1] = by;
       trailPts[2] = bz;
       trailCount = 1;
+      cometEmberTimer = 0;
       rebuildTrailGeometry();
       return;
     }
@@ -421,6 +490,13 @@ export function createParticleSystem(scene, config = {}) {
         trailPts[ni + 1] = by;
         trailPts[ni + 2] = bz;
       }
+
+      if (isComet) {
+        cometEmberTimer++;
+        if (cometEmberTimer % 2 === 0) {
+          emitCometEmber(bx, by, bz);
+        }
+      }
     } else {
       // Glue tip smoothly to live ball position
       trailPts[lastIdx] = bx;
@@ -434,6 +510,7 @@ export function createParticleSystem(scene, config = {}) {
   function clearTrail() {
     trailCount = 0;
     trailActiveLast = false;
+    trailIsComet = false;
     trailFade = 0;
     trailGeo.setDrawRange(0, 0);
   }
@@ -478,14 +555,14 @@ export function createParticleSystem(scene, config = {}) {
     let lifeMax = 0.5;
 
     if (q === 'PERFECT') {
-      count = 38;
-      speedMin = 6.5;
-      speedMax = 17.5;
-      scaleMin = 1.1;
-      scaleMax = 2.35;
-      lifeMin = 0.34;
-      lifeMax = 0.68;
-      triggerImpactRing(pos, '#ffd94a', 3.8, 0.36);
+      count = 46;
+      speedMin = 7.0;
+      speedMax = 19.0;
+      scaleMin = 1.15;
+      scaleMax = 2.55;
+      lifeMin = 0.36;
+      lifeMax = 0.72;
+      triggerImpactRing(pos, '#ffd94a', 4.4, 0.38);
     } else if (q === 'GOOD') {
       count = 22;
       speedMin = 5.0;
@@ -535,29 +612,51 @@ export function createParticleSystem(scene, config = {}) {
     }
   }
 
-  function emitConfetti(pos, count = 70) {
-    const cx = pos ? pos.x : 0;
-    const cy = pos ? Math.max(pos.y, 4.0) : 7.5;
-    const cz = pos ? pos.z : 6.0;
+  function emitConfetti(pos, count = 70, avoidPos) {
+    // Keep celebratory confetti centered around pitch/outfield sky — never in front of the camera lens
+    const rawX = pos ? pos.x : 0;
+    const rawZ = pos ? pos.z : 2.0;
+    const cx = clamp(rawX, -28, 28);
+    const cy = pos ? clamp(pos.y, 4.8, 10.5) : 7.5;
+    const cz = rawZ > 7.5 ? 2.5 : clamp(rawZ, -28, 6.0);
     const n = clamp(Math.round(count), 1, 160);
 
     for (let i = 0; i < n; i++) {
       const ang = randRange(0, Math.PI * 2);
-      const spread = randRange(1.5, 11.5);
+      const rOff = randRange(0.8, 4.6);
+      let sx = cx + Math.cos(ang) * rOff;
+      let sy = cy + randRange(-0.8, 4.8);
+      let sz = cz + Math.sin(ang) * rOff;
+
+      // Push clear of caller-provided avoidPos (camera position) if supplied
+      if (avoidPos) {
+        const dx = sx - avoidPos.x;
+        const dy = sy - avoidPos.y;
+        const dz = sz - avoidPos.z;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq < 64) {
+          const inv = 8.5 / Math.sqrt(Math.max(0.01, dSq));
+          sx = avoidPos.x + dx * inv;
+          sy = Math.max(4.0, avoidPos.y + dy * inv);
+          sz = avoidPos.z + dz * inv;
+        }
+      }
+
+      const spread = randRange(1.5, 9.5);
       spawnFromPool(confettiPool, {
-        x: cx + Math.cos(ang) * randRange(0.2, 4.2),
-        y: cy + randRange(-1.0, 5.5),
-        z: cz + Math.sin(ang) * randRange(0.2, 4.2),
-        vx: Math.cos(ang) * spread * 0.55,
-        vy: randRange(2.5, 8.8),
-        vz: Math.sin(ang) * spread * 0.55,
+        x: sx,
+        y: sy,
+        z: sz,
+        vx: Math.cos(ang) * spread * 0.52,
+        vy: randRange(2.4, 7.8),
+        vz: Math.sin(ang) * spread * 0.52,
         avx: randRange(-9, 9),
         avy: randRange(-7, 7),
         avz: randRange(-9, 9),
-        scale: randRange(0.85, 1.55),
-        life: randRange(2.2, 4.2),
+        scale: randRange(0.68, 1.15),
+        life: randRange(2.1, 3.8),
         gravity: 3.6,
-        drag: 1.55,
+        drag: 1.65,
         color: confettiPalette[i % confettiPalette.length],
       });
     }

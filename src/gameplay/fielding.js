@@ -84,12 +84,13 @@ export function createFieldingController(config, fielders = [], keeper = null) {
     return 3;
   }
 
-  function makeRunOutcome(runs) {
+  function makeRunOutcome(runs, ballState) {
+    const peakHeight = ballState?.peakHeight ?? ballState?.maxHeight ?? 0;
     if (runs <= 0) {
-      return { resolved: true, outcome: 'DOT', runs: 0, label: 'DOT BALL', isBoundary: false };
+      return { resolved: true, outcome: 'DOT', runs: 0, label: 'DOT BALL', isBoundary: false, peakHeight };
     }
     if (runs === 1) {
-      return { resolved: true, outcome: 'RUN', runs: 1, label: '1 RUN', isBoundary: false };
+      return { resolved: true, outcome: 'RUN', runs: 1, label: '1 RUN', isBoundary: false, peakHeight };
     }
     return {
       resolved: true,
@@ -97,6 +98,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
       runs,
       label: `${runs} RUNS`,
       isBoundary: false,
+      peakHeight,
     };
   }
 
@@ -122,6 +124,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
     // 1. Check boundary rope crossing (FOUR or SIX)
     if (currDist >= boundaryRadius || (prevDist < boundaryRadius && currDist >= boundaryRadius)) {
       ballState.active = false;
+      const peakHeight = ballState.peakHeight ?? ballState.maxHeight ?? 0;
       if (ballState.bounceCount === 0) {
         return {
           resolved: true,
@@ -129,6 +132,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
           runs: 6,
           label: 'SIX!',
           isBoundary: true,
+          peakHeight,
         };
       }
       return {
@@ -137,6 +141,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
         runs: 4,
         label: 'FOUR!',
         isBoundary: true,
+        peakHeight,
       };
     }
 
@@ -240,7 +245,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
           const fieldedQuickly = hitElapsed < 1.35;
           const inInnerCircle = currDist <= innerCircleRadius;
           const runs = computeRuns(ballState.travelDist, fieldedQuickly, inInnerCircle);
-          return makeRunOutcome(runs);
+          return makeRunOutcome(runs, ballState);
         }
       }
     }
@@ -251,7 +256,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
       ballState.vel.set(0, 0, 0);
       const inInnerCircle = currDist <= innerCircleRadius;
       const runs = computeRuns(ballState.travelDist, false, inInnerCircle);
-      return makeRunOutcome(runs);
+      return makeRunOutcome(runs, ballState);
     }
 
     return { resolved: false };

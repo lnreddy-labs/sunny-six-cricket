@@ -715,10 +715,10 @@ export function createSkyMaterial(config, sunDirection = new THREE.Vector3(-0.48
         float horizonGlow = pow(1.0 - clamp(abs(h), 0.0, 1.0), 6.0);
         col = mix(col, uHorizonColor * 1.06, horizonGlow * 0.48);
 
-        // Atmospheric sun halo around uSunDir
+        // Atmospheric sun halo around uSunDir (softened so UI stays razor sharp)
         float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-        col += uSunColor * pow(sunAmt, 14.0) * 0.42;
-        col += vec3(1.0, 0.96, 0.86) * pow(sunAmt, 220.0) * 0.95;
+        col += uSunColor * pow(sunAmt, 14.0) * 0.25;
+        col += vec3(1.0, 0.96, 0.86) * pow(sunAmt, 220.0) * 0.48;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -769,15 +769,67 @@ export function createSunGlowTexture() {
   const cy = size / 2;
 
   const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, cx);
-  grad.addColorStop(0.0, 'rgba(255, 253, 238, 1.0)');
-  grad.addColorStop(0.11, 'rgba(255, 245, 198, 0.92)');
-  grad.addColorStop(0.24, 'rgba(255, 222, 144, 0.48)');
-  grad.addColorStop(0.46, 'rgba(255, 196, 108, 0.16)');
-  grad.addColorStop(0.75, 'rgba(255, 178, 92, 0.03)');
+  grad.addColorStop(0.0, 'rgba(255, 252, 232, 0.92)');
+  grad.addColorStop(0.12, 'rgba(255, 240, 186, 0.72)');
+  grad.addColorStop(0.28, 'rgba(255, 214, 132, 0.34)');
+  grad.addColorStop(0.52, 'rgba(255, 190, 102, 0.11)');
+  grad.addColorStop(0.78, 'rgba(255, 174, 88, 0.02)');
   grad.addColorStop(1.0, 'rgba(255, 168, 84, 0.0)');
 
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
+
+  return finalizeTexture(canvas);
+}
+
+/**
+ * Crisp stylized boundary distance marker texture (e.g. "52M") placed on
+ * angled wedge blocks around the rope so players visually feel the SIX target.
+ */
+export function createBoundaryMarkerTexture(label = '52M') {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // Deep navy stadium badge backing
+  ctx.fillStyle = '#122443';
+  ctx.fillRect(0, 0, w, h);
+
+  // Warm gold & cream accent bands top/bottom
+  ctx.fillStyle = '#ffc93c';
+  ctx.fillRect(0, 0, w, 16);
+  ctx.fillStyle = '#ff6b57';
+  ctx.fillRect(0, h - 14, w, 14);
+
+  // Crisp subtle corner chevrons
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(0, 16);
+  ctx.lineTo(38, 16);
+  ctx.lineTo(14, h - 14);
+  ctx.lineTo(0, h - 14);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w, 16);
+  ctx.lineTo(w - 38, 16);
+  ctx.lineTo(w - 14, h - 14);
+  ctx.lineTo(w, h - 14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bold distance label
+  ctx.font = '900 72px "Trebuchet MS", "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillText(label, w / 2 + 2, h / 2 + 4);
+  ctx.fillStyle = '#fff9eb';
+  ctx.fillText(label, w / 2, h / 2 + 1);
 
   return finalizeTexture(canvas);
 }

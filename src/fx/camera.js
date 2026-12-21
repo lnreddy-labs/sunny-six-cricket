@@ -50,10 +50,14 @@ export function createCameraController(camera, config = {}) {
   let lastPhase = null;
   let hitElapsed = 0;
 
+  // Track soaring lofted hits for epic upward sky framing
+  let loftBlend = 0;
+  let peakHitHeight = 0;
+
   // Dynamic spring state
-  const currentPos = new THREE.Vector3(0, 4.4, 17.5);
+  const currentPos = new THREE.Vector3(0, 4.15, 17.8);
   const currentPosVel = new THREE.Vector3();
-  const currentLook = new THREE.Vector3(0, 1.2, -3.5);
+  const currentLook = new THREE.Vector3(0, 1.05, -2.5);
   const currentLookVel = new THREE.Vector3();
 
   // FOV punch state
@@ -116,35 +120,43 @@ export function createCameraController(camera, config = {}) {
 
     if (mode === 'close') {
       _desiredPos.set(
-        -0.25 + aimSin * 0.4 + (inFlight ? bx * 0.14 : 0),
-        2.55 + (inFlight ? clamp((by - 1.2) * 0.08, -0.1, 0.25) : 0),
-        13.8 + (inFlight ? -0.35 : 0)
+        -0.25 + aimSin * 0.42 + (inFlight ? bx * 0.14 : 0),
+        2.5 + (inFlight ? clamp((by - 1.2) * 0.08, -0.1, 0.24) : 0),
+        13.85 + (inFlight ? -0.3 : 0)
+      );
+      _desiredLook.set(
+        aimSin * 0.25 + (inFlight ? bx * 0.26 : 0),
+        1.0 + (inFlight ? (by - 1.0) * 0.12 : 0),
+        -3.5
+      );
+    } else {
+      // Broadcast pitch-down angle: crisp pitch length, bounce marker & bat-ball contact
+      _desiredPos.set(
+        aimSin * 0.72 + (inFlight ? bx * 0.15 : 0),
+        4.15 + (inFlight ? clamp((by - 1.35) * 0.1, -0.12, 0.28) : 0),
+        17.85 + (inFlight ? -0.35 : 0)
       );
       _desiredLook.set(
         aimSin * 0.28 + (inFlight ? bx * 0.28 : 0),
-        1.0 + (inFlight ? (by - 1.0) * 0.12 : 0),
-        -4.0
-      );
-    } else {
-      // Broadcast pitch-down angle showing bowler, marker, and ball seam clearly
-      _desiredPos.set(
-        aimSin * 0.8 + (inFlight ? bx * 0.16 : 0),
-        4.4 + (inFlight ? clamp((by - 1.4) * 0.1, -0.12, 0.3) : 0),
-        17.5 + (inFlight ? -0.4 : 0)
-      );
-      _desiredLook.set(
-        aimSin * 0.32 + (inFlight ? bx * 0.3 : 0),
-        1.2 + (inFlight ? (by - 1.0) * 0.12 : 0),
-        -3.5
+        1.05 + (inFlight ? (by - 1.0) * 0.12 : 0),
+        -2.5
       );
     }
   }
 
-  function computeBallHitFraming(ballPos, ballVel) {
+  function computeBallHitFraming(ballPos, ballVel, shotType, safeDt) {
     const distFromOrigin = Math.hypot(ballPos.x, ballPos.z);
     const dx = ballPos.x;
     const dz = ballPos.z - (batterStumpZ - 1.0);
     const shotDist = Math.hypot(dx, dz);
+
+    if (ballPos.y > peakHitHeight) peakHitHeight = ballPos.y;
+    const isLoftSignal =
+      shotType === 'loft' ||
+      (ballVel && ballVel.y > 7.2) ||
+      ballPos.y > 4.8 ||
+      peakHitHeight > 6.5;
+    loftBlend = dampScalar(loftBlend, isLoftSignal ? 1 : 0, isLoftSignal ? 3.8 : 2.2, safeDt);
 
     // Direction of shot in XZ plane; blend with velocity when ball just left bat
     if (ballVel && ballVel.lengthSq() > 1.5 && hitElapsed < 0.45) {
@@ -170,40 +182,51 @@ export function createCameraController(camera, config = {}) {
       _shotDir.set(0, 0, -1);
     }
 
-    // Pull back and rise gracefully as the ball arcs into the outfield
-    const arcFactor = clamp(hitElapsed / 0.75, 0, 1);
-    const heightBoost = clamp(ballPos.y * 0.42, 0, 8.0);
-    const pullback = lerp(11.5, 16.5, arcFactor) + clamp(shotDist * 0.12, 0, 5.5);
+    // Pull back and rise gracefully as the ball arcs; for towering lofts drop slightly lower
+    // and tilt upward so the ball rockets dramatically across the golden-hour sky & stands!
+    const arcFactor = clamp(hitElapsed / 0.72, 0, 1);
+    const driveHeightBoost = clamp(ballPos.y * 0.42, 0, 8.0);
+    const loftHeightBoost = clamp(ballPos.y * 0.14, 0, 3.2);
+    const heightBoost = lerp(driveHeightBoost, loftHeightBoost, loftBlend);
 
-    // Position behind the shot line, lifted nicely so outfielders & rope read cleanly
-    const sideOffsetX = -_shotDir.z * lerp(1.6, 3.2, arcFactor);
-    const sideOffsetZ = _shotDir.x * lerp(1.6, 3.2, arcFactor);
+    const basePullback = lerp(11.5, 16.5, arcFactor) + clamp(shotDist * 0.12, 0, 5.5);
+    const pullback = basePullback + loftBlend * 4.8;
+
+    // Position behind the shot line, offset slightly for cinematic diagonal framing
+    const sideMag = lerp(1.6, 3.4, arcFactor) + loftBlend * 1.4;
+    const sideOffsetX = -_shotDir.z * sideMag;
+    const sideOffsetZ = _shotDir.x * sideMag;
+
+    const camBaseY = lerp(lerp(5.2, 8.6, arcFactor), lerp(3.4, 5.1, arcFactor), loftBlend);
 
     _desiredPos.set(
-      ballPos.x * 0.36 - _shotDir.x * pullback + sideOffsetX,
-      lerp(5.2, 8.6, arcFactor) + heightBoost * 0.65,
-      clamp(ballPos.z * 0.36 - _shotDir.z * pullback + sideOffsetZ, -maxCamRadius, maxCamRadius)
+      ballPos.x * lerp(0.36, 0.22, loftBlend) - _shotDir.x * pullback + sideOffsetX,
+      camBaseY + heightBoost,
+      clamp(ballPos.z * lerp(0.36, 0.22, loftBlend) - _shotDir.z * pullback + sideOffsetZ, -maxCamRadius, maxCamRadius)
     );
 
-    // When ball travels behind square (+Z), keep camera clear inside bowl
+    // Keep camera smoothly inside the stadium bowl & above turf
     clampInsideBowl(_desiredPos, maxCamRadius);
+    if (_desiredPos.y < 2.2) _desiredPos.y = 2.2;
 
-    // Gentle high-speed FOV breath on booming hits
+    // Epic dynamic FOV breath on booming hits & towering sixes
     const ballSpeed = ballVel ? ballVel.length() : 0;
-    dynamicFovTarget = clamp((ballSpeed - 18) * 0.18 + (ballPos.y > 4 ? 2.2 : 0), 0, 4.5);
+    const speedBreath = clamp((ballSpeed - 16) * 0.18, 0, 4.0);
+    const skyBreath = loftBlend * clamp((ballPos.y - 2.5) * 0.28, 0, 3.2);
+    dynamicFovTarget = clamp(speedBreath + skyBreath, 0, 6.8);
 
-    // Look ahead of the ball slightly so arc + fielders stay framed
-    const leadX = ballVel ? clamp(ballVel.x * 0.14, -5, 5) : 0;
-    const leadZ = ballVel ? clamp(ballVel.z * 0.14, -5, 5) : 0;
+    // Look ahead & higher on soaring lofts so ball + sky + bowl canopy frame heroically
+    const leadX = ballVel ? clamp(ballVel.x * 0.16, -5.5, 5.5) : 0;
+    const leadZ = ballVel ? clamp(ballVel.z * 0.16, -5.5, 5.5) : 0;
+    const lookYBias = lerp(ballPos.y * 0.72 + 0.85, ballPos.y * 0.86 + 1.15, loftBlend);
     _desiredLook.set(
       clamp(ballPos.x * 0.92 + leadX, -boundaryRadius, boundaryRadius),
-      clamp(ballPos.y * 0.72 + 0.85, 0.7, 20),
+      clamp(lookYBias, 0.7, 26),
       clamp(ballPos.z * 0.92 + leadZ, -boundaryRadius, boundaryRadius)
     );
 
-    // Extra comfort if ball goes very far/high
-    if (distFromOrigin > boundaryRadius * 0.7) {
-      _desiredPos.y = Math.max(_desiredPos.y, 10.5);
+    if (distFromOrigin > boundaryRadius * 0.75 && loftBlend < 0.4) {
+      _desiredPos.y = Math.max(_desiredPos.y, 10.2);
     }
   }
 
@@ -225,6 +248,11 @@ export function createCameraController(camera, config = {}) {
     if (phase !== lastPhase) {
       if (phase === states.BALL_HIT) {
         hitElapsed = 0;
+        peakHitHeight = hasBall ? _ballPos.y : 0;
+        loftBlend = ctx.shotType === 'loft' ? 0.35 : 0;
+      } else if (phase === states.READY || phase === states.RUNUP) {
+        loftBlend = 0;
+        peakHitHeight = 0;
       }
       lastPhase = phase;
     }
@@ -274,7 +302,7 @@ export function createCameraController(camera, config = {}) {
       dynamicFovTarget = -4.0;
     } else if (phase === states.BALL_HIT && hasBall) {
       hitElapsed += safeDt;
-      computeBallHitFraming(_ballPos, hasVel ? _ballVel : null);
+      computeBallHitFraming(_ballPos, hasVel ? _ballVel : null, ctx.shotType, safeDt);
       posOmega = 4.6;
       lookOmega = 7.4;
     } else if (phase === states.BALL_FLIGHT) {
@@ -290,7 +318,7 @@ export function createCameraController(camera, config = {}) {
     } else if (phase === states.BALL_DEAD || phase === states.OVER_COMPLETE) {
       if (hasBall && Math.hypot(_ballPos.x, _ballPos.z) > 15.0) {
         // Gently linger on a big hit / outfield stop before next delivery
-        computeBallHitFraming(_ballPos, null);
+        computeBallHitFraming(_ballPos, null, ctx.shotType, safeDt);
         posOmega = 2.6;
         lookOmega = 4.0;
       } else {

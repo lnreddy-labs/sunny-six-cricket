@@ -168,12 +168,12 @@ export const CONFIG = {
 
   TIMING: {
     maxAimAngle: 1.15, // radians (~66 deg each side)
-    readyDelay: 0.95,
-    deadDelay: 1.45,
-    wicketDelay: 1.9,
-    overDelay: 2.1,
-    hitStopPerfect: 0.06,
-    hitStopWicket: 0.09,
+    readyDelay: 2.6,
+    deadDelay: 1.9,
+    wicketDelay: 2.1,
+    overDelay: 2.3,
+    hitStopPerfect: 0.065,
+    hitStopWicket: 0.08,
     maxDt: 0.05,
   },
 

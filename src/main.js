@@ -73,14 +73,17 @@ function init() {
   let runupProgress = 0;
   let swingActive = false;
   let swingTimer = 0;
-  const SWING_DURATION = 0.42;
+  const SWING_DURATION = 0.40;
   let swungThisBall = false;
   let ballFlightTimer = 0;
   let currentDelivery = null;
   let umpireSignal = 'idle';
   let trailColor = CONFIG.COLORS.trailDefault;
+  let trailComet = false;
   let lastShotDistance = 0;
   let lastShotSpeedKph = 0;
+  let lastSwingProgress = null;
+  let lastSwingQuality = null;
   let pendingClearOver = false;
   let stepDustTimer = 0;
 
@@ -116,23 +119,33 @@ function init() {
   }
 
   function computeTimingProgress() {
+    const win = batting.getTimingWindow(state);
     if (state.phase === STATES.RUNUP) {
-      return THREE.MathUtils.clamp(runupProgress * 0.18, 0, 0.18);
+      return THREE.MathUtils.clamp(runupProgress * win.releaseProgress, 0, win.releaseProgress);
     }
     if (state.phase === STATES.BALL_FLIGHT) {
-      // Map releaseZ -> idealHitZ onto 0.18 -> 0.81 (gold sweet spot center line in CSS)
-      const releaseZ = CONFIG.PITCH.bowlerReleaseZ;
-      const idealZ = CONFIG.PITCH.idealHitZ;
-      const z = ballSystem.state.pos.z;
-      if (z <= idealZ) {
-        const t = THREE.MathUtils.clamp((z - releaseZ) / (idealZ - releaseZ), 0, 1);
-        return 0.18 + t * 0.63;
-      }
-      // After idealHitZ, sweep briskly to 1.0 toward keeper
-      const past = THREE.MathUtils.clamp((z - idealZ) / 2.2, 0, 1);
-      return 0.81 + past * 0.19;
+      return batting.getTimingProgress(ballSystem.state, currentDelivery);
     }
     return 0;
+  }
+
+  function buildHudExtra() {
+    const win = batting.getTimingWindow(state);
+    const isReady = state.phase === STATES.READY;
+    return {
+      delivery: currentDelivery,
+      timingProgress: computeTimingProgress(),
+      timingWindow: win,
+      timingOptions: {
+        sweetSpot: win.sweetSpotProgress,
+        sweetHalfWidth: win.perfectHalfProgress,
+        goodHalfWidth: win.goodHalfProgress,
+        lastSwingProgress,
+        lastSwingQuality,
+      },
+      readyRemaining: isReady ? Math.max(0, TIMING.readyDelay - phaseTimer) : 0,
+      readyProgress: isReady ? THREE.MathUtils.clamp(phaseTimer / TIMING.readyDelay, 0, 1) : 0,
+    };
   }
 
   function prepareNextDelivery() {
@@ -152,12 +165,13 @@ function init() {
     umpireSignal = 'idle';
     state.timingResult = null;
     trailColor = CONFIG.COLORS.trailDefault;
+    trailComet = false;
 
     currentDelivery = bowling.planDelivery(state);
     state.lastDelivery = currentDelivery;
     setPhase(STATES.READY);
     stadium.updateScoreboard(state);
-    hud.render(state, { delivery: currentDelivery, timingProgress: 0 });
+    hud.render(state, buildHudExtra());
   }
 
   function startMatch() {
@@ -165,6 +179,8 @@ function init() {
     audio.playClick();
     resetMatchState(state, state.mode, state.difficulty);
     state.stats.bestStreak = 0;
+    lastSwingProgress = null;
+    lastSwingQuality = null;
     pendingClearOver = false;
     particles.reset();
     stumps.reset();
@@ -192,6 +208,9 @@ function init() {
     currentDelivery = null;
     state.lastDelivery = null;
     state.lastOutcome = null;
+    lastSwingProgress = null;
+    lastSwingQuality = null;
+    trailComet = false;
     umpireSignal = 'idle';
     setPhase(STATES.TITLE);
     stadium.updateScoreboard(state);
@@ -252,6 +271,7 @@ function init() {
       : ballSystem.state.travelDist;
     lastShotDistance = Math.max(0, Math.round(rawDist));
     lastShotSpeedKph = Math.round((ballSystem.state.hitSpeed || 0) * 3.6);
+    const peakHeight = Math.max(0, Math.round(res.peakHeight ?? ballSystem.state.peakHeight ?? 0));
 
     const isFree = Boolean(CONFIG.MODES[state.mode]?.freeHit);
 
@@ -268,13 +288,17 @@ function init() {
       recordBallResult({ symbol: '6', runs: 6, isWicket: false, outcome: 'SIX', isBoundary: true });
       umpireSignal = 'six';
       trailColor = CONFIG.COLORS.trailSix;
+      trailComet = true;
       stadium.triggerCrowdCheer(1.0);
-      audio.playCrowdCheer(1.0);
+      audio.playCrowdCheer(1.15);
       cameraCtrl.shake(0.45);
       cameraCtrl.punchFov(7.5);
-      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.6, 8, ballPos.z * 0.6), 90);
-      particles.emitConfetti(new THREE.Vector3(0, 5.5, CONFIG.PITCH.idealHitZ - 2), 45);
-      hud.showBanner('SIX!', 'six', `${lastShotDistance}m · ${lastShotSpeedKph} KPH`);
+      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 85, camera.position);
+      particles.emitConfetti(new THREE.Vector3(0, 6.2, -10), 45, camera.position);
+      const sub = peakHeight > 0
+        ? `${lastShotDistance}M · ${peakHeight}M HIGH · ${lastShotSpeedKph} KPH`
+        : `${lastShotDistance}M · ${lastShotSpeedKph} KPH`;
+      hud.showBanner('SIX!', 'six', sub);
       setPhase(STATES.BALL_DEAD);
       return;
     }
@@ -283,12 +307,13 @@ function init() {
       recordBallResult({ symbol: '4', runs: 4, isWicket: false, outcome: 'FOUR', isBoundary: true });
       umpireSignal = 'four';
       trailColor = CONFIG.COLORS.trailFour;
+      trailComet = false;
       stadium.triggerCrowdCheer(0.75);
-      audio.playCrowdCheer(0.72);
+      audio.playCrowdCheer(0.75);
       cameraCtrl.shake(0.28);
       cameraCtrl.punchFov(4.2);
-      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.75, 5.5, ballPos.z * 0.75), 55);
-      hud.showBanner('FOUR!', 'four', `${lastShotDistance}m · ${lastShotSpeedKph} KPH`);
+      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.65, 6.0, Math.min(2, ballPos.z * 0.65)), 50, camera.position);
+      hud.showBanner('FOUR!', 'four', `${lastShotDistance}M · ${lastShotSpeedKph} KPH`);
       setPhase(STATES.BALL_DEAD);
       return;
     }
@@ -339,9 +364,9 @@ function init() {
           stadium.triggerCrowdCheer(1.0);
           audio.playCrowdCheer(1.0);
           audio.playOverChime();
-          particles.emitConfetti(new THREE.Vector3(0, 7, 4), 110);
-          particles.emitConfetti(new THREE.Vector3(-8, 6, -4), 60);
-          particles.emitConfetti(new THREE.Vector3(8, 6, -4), 60);
+          particles.emitConfetti(new THREE.Vector3(0, 7.5, -2), 100, camera.position);
+          particles.emitConfetti(new THREE.Vector3(-10, 6.5, -8), 55, camera.position);
+          particles.emitConfetti(new THREE.Vector3(10, 6.5, -8), 55, camera.position);
         } else {
           audio.playGasp();
         }
@@ -377,7 +402,7 @@ function init() {
         swingTimer = 0;
         audio.playWhoosh();
       }
-      hud.render(state, { delivery: currentDelivery, timingProgress: computeTimingProgress() });
+      hud.render(state, buildHudExtra());
       return;
     }
 
@@ -387,38 +412,58 @@ function init() {
 
     swungThisBall = true;
     swingActive = true;
-    swingTimer = 0;
 
     const result = batting.attemptSwing(ballSystem.state, currentDelivery, state);
     state.timingResult = result.quality;
+    lastSwingProgress = typeof result.swingProgressAtHit === 'number'
+      ? result.swingProgressAtHit
+      : computeTimingProgress();
+    lastSwingQuality = result.quality;
+
+    const win = batting.getTimingWindow(state);
+    const meterOpts = {
+      sweetSpot: win.sweetSpotProgress,
+      sweetHalfWidth: win.perfectHalfProgress,
+      goodHalfWidth: win.goodHalfProgress,
+      lastSwingProgress,
+      lastSwingQuality,
+    };
 
     if (result.hit) {
+      // Snap slight lead-in so bat crosses ball contact squarely right as hit-stop releases
+      swingTimer = SWING_DURATION * 0.24;
       const q = result.quality;
       const timingLabel = q === 'PERFECT' ? 'PERFECT!' : q;
-      hud.showTiming(timingLabel, q);
+      hud.showTiming(timingLabel, q, result.timingErrorMs);
       audio.playBatCrack(q);
       particles.emitHitSparks(result.impactPos, q);
 
+      const isLoft = state.shotType === 'loft';
       if (q === 'PERFECT') {
         hitStopTimer = TIMING.hitStopPerfect;
-        cameraCtrl.shake(0.32);
-        cameraCtrl.punchFov(5.8);
-        trailColor = state.shotType === 'loft' ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailFour;
+        cameraCtrl.shake(isLoft ? 0.36 : 0.28);
+        cameraCtrl.punchFov(isLoft ? 6.5 : 4.5);
+        trailColor = isLoft ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailFour;
+        trailComet = isLoft;
       } else if (q === 'GOOD') {
-        cameraCtrl.shake(0.18);
-        cameraCtrl.punchFov(2.8);
-        trailColor = state.shotType === 'defend' ? CONFIG.COLORS.trailDefend : CONFIG.COLORS.trailDefault;
+        cameraCtrl.shake(isLoft ? 0.22 : 0.16);
+        cameraCtrl.punchFov(isLoft ? 3.5 : 2.2);
+        trailColor = state.shotType === 'defend' ? CONFIG.COLORS.trailDefend : (isLoft ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailDefault);
+        trailComet = isLoft;
       } else {
         cameraCtrl.shake(0.1);
         trailColor = CONFIG.COLORS.trailDefend;
+        trailComet = false;
       }
 
       particles.clearTrail();
       setPhase(STATES.BALL_HIT);
-      hud.updateTimingMeter(computeTimingProgress(), false, '');
+      hud.updateTimingMeter(lastSwingProgress, false, '', meterOpts);
     } else {
+      swingTimer = 0;
       audio.playWhoosh();
-      hud.showTiming('MISS', 'miss');
+      hud.showTiming('MISS', 'miss', result.timingErrorMs);
+      hud.updateTimingMeter(lastSwingProgress, true, currentDelivery?.label || '', meterOpts);
     }
   }
 
@@ -428,7 +473,7 @@ function init() {
     audio.playClick();
     state.shotType = type;
     batting.setShotType(type);
-    hud.render(state, { delivery: currentDelivery, timingProgress: computeTimingProgress() });
+    hud.render(state, buildHudExtra());
   }
 
   function toggleCamera() {
@@ -436,7 +481,7 @@ function init() {
     audio.playClick();
     state.cameraMode = state.cameraMode === 'broadcast' ? 'close' : 'broadcast';
     cameraCtrl.setMode(state.cameraMode);
-    hud.render(state, { delivery: currentDelivery, timingProgress: computeTimingProgress() });
+    hud.render(state, buildHudExtra());
   }
 
   function toggleMute() {
@@ -444,7 +489,7 @@ function init() {
     state.muted = !state.muted;
     audio.setMuted(state.muted);
     if (!state.muted) audio.playClick();
-    hud.render(state, { delivery: currentDelivery, timingProgress: computeTimingProgress() });
+    hud.render(state, buildHudExtra());
   }
 
   // --- HUD Events ---
@@ -503,13 +548,12 @@ function init() {
         setShotType('defend');
       }
     } else if (code === 'Space') {
-      if (state.phase === STATES.TITLE) {
+      if (state.phase === STATES.TITLE || state.phase === STATES.MATCH_OVER) {
         startMatch();
-      } else if (state.phase === STATES.MATCH_OVER) {
-        startMatch();
-      } else {
+      } else if (state.phase === STATES.BALL_FLIGHT) {
         triggerSwing();
       }
+      // During READY/RUNUP, Space is ignored so it never overwrites a selected LOFT/DEFEND shot.
     } else if (code === 'Digit1') {
       setShotType('defend');
     } else if (code === 'Digit2') {
@@ -535,9 +579,15 @@ function init() {
     audio.unlock();
     if (state.phase === STATES.TITLE || state.phase === STATES.MATCH_OVER) return;
     if (e.button === 2) {
-      triggerSwing('loft');
+      if (state.phase === STATES.BALL_FLIGHT) {
+        triggerSwing('loft');
+      } else {
+        setShotType('loft');
+      }
     } else if (e.button === 0) {
-      triggerSwing();
+      if (state.phase === STATES.BALL_FLIGHT) {
+        triggerSwing();
+      }
     }
   });
 
@@ -686,7 +736,9 @@ function init() {
           particles.emitDust(stepRes.bouncePos, 7);
         }
 
-        particles.updateTrail(ballSystem.state.pos, true, trailColor);
+        particles.updateTrail(ballSystem.state.pos, true, trailColor, {
+          comet: trailComet || (state.shotType === 'loft' && ballSystem.state.vel.y > 7.2),
+        });
 
         const fieldRes = fielding.evaluateHit(ballSystem.state, prevBallPos, simDt, state);
         if (fieldRes && fieldRes.resolved) {
@@ -711,11 +763,17 @@ function init() {
     stadium.update(safeDt, elapsed);
     stumps.update(simDt);
     bowling.updateMarker(safeDt, elapsed, currentDelivery, state.phase);
-    batting.updateAimArrow(state.aimAngle, state.shotType, getAimArrowVisible(), elapsed);
+    batting.updateAimArrow(state.aimAngle, state.shotType, getAimArrowVisible(), elapsed, state.phase);
+
+    const bowlerReleased =
+      state.phase !== STATES.TITLE &&
+      state.phase !== STATES.READY &&
+      state.phase !== STATES.RUNUP;
 
     characters.update(simDt, elapsed, {
       phase: state.phase,
       runupProgress,
+      bowlerReleased,
       swingProgress,
       shotType: state.shotType,
       aimAngle: state.aimAngle,
@@ -730,6 +788,7 @@ function init() {
 
     cameraCtrl.update(safeDt, elapsed, {
       phase: state.phase,
+      shotType: state.shotType,
       ballPos: ballSystem.state.pos,
       ballVel: ballSystem.state.vel,
       aimAngle: state.aimAngle,
@@ -737,10 +796,7 @@ function init() {
 
     // Lightweight HUD sync (dirty-checked internally)
     if (state.phase !== STATES.TITLE) {
-      hud.render(state, {
-        delivery: currentDelivery,
-        timingProgress: computeTimingProgress(),
-      });
+      hud.render(state, buildHudExtra());
     }
 
     renderer.render(scene, camera);
