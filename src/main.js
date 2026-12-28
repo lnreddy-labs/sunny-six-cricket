@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG } from './core/config.js';
 import { createEventBus } from './core/events.js';
 import { createGameState, resetMatchState } from './core/state.js';
@@ -31,17 +36,42 @@ function init() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 0.94;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-  // --- Scene & Camera ---
+  // --- Scene, IBL Environment & Camera ---
   const scene = new THREE.Scene();
+
+  // Image-Based Lighting (IBL) for realistic metallic grilles, clearcoat ball, & willow sheen
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;
+  scene.environmentIntensity = 0.24;
+  pmrem.dispose();
+
   const camera = new THREE.PerspectiveCamera(
     48,
     Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
     0.2,
-    380
+    420
   );
+
+  // --- Post-Processing Pipeline (subtle cinematic golden-hour bloom) ---
+  const composer = new EffectComposer(renderer);
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)),
+    0.20, // subtle natural bloom strength
+    0.52, // soft atmospheric radius
+    0.92  // only brightest sun glint, floodlights & LED bails bloom
+  );
+  composer.addPass(bloomPass);
+
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
 
   // --- Core Bus & State ---
   const bus = createEventBus();
@@ -799,7 +829,7 @@ function init() {
       hud.render(state, buildHudExtra());
     }
 
-    renderer.render(scene, camera);
+    composer.render();
   }
 
   requestAnimationFrame(tick);

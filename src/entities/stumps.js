@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createWoodPBRTextures } from '../world/textures.js';
 
 const DEFAULT_PITCH = {
   batterStumpZ: 10.06,
@@ -379,21 +380,28 @@ export function createStumpsPair(scene, config = {}) {
   const pitch = { ...DEFAULT_PITCH, ...(config.PITCH || {}) };
 
   const colors = config.COLORS || {};
+  const ashPBR = createWoodPBRTextures('#dec496', '#9e7a48', 7171);
   const sharedMats = {
     woodMat: new THREE.MeshStandardMaterial({
-      color: colors.wood ?? 0xe6c38d,
-      roughness: 0.56,
+      color: 0xffffff,
+      map: ashPBR.map,
+      bumpMap: ashPBR.bumpMap,
+      bumpScale: 0.014,
+      roughness: 0.52,
       metalness: 0.03,
     }),
     darkWoodMat: new THREE.MeshStandardMaterial({
-      color: colors.woodDark ?? 0x9c6d3b,
+      color: colors.woodDark ?? 0x7d5830,
+      map: ashPBR.map,
+      bumpMap: ashPBR.bumpMap,
+      bumpScale: 0.012,
       roughness: 0.72,
       metalness: 0.04,
     }),
     socketMat: new THREE.MeshBasicMaterial({
-      color: 0x4b3822,
+      color: 0x3d2c19,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.48,
       depthWrite: false,
     }),
   };

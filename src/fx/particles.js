@@ -151,12 +151,29 @@ export function createParticleSystem(scene, config = {}) {
     pool.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  // 1. Dust puffs (low-poly icosahedron)
-  const dustGeo = new THREE.IcosahedronGeometry(0.14, 0);
+  // 1. Soft textured dust/chalk puffs (replaces hard-edged icosahedrons)
+  const softDustTex = (() => {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0.0, 'rgba(255, 250, 240, 0.85)');
+    g.addColorStop(0.45, 'rgba(235, 218, 188, 0.42)');
+    g.addColorStop(1.0, 'rgba(235, 218, 188, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  })();
+  const dustGeo = new THREE.SphereGeometry(0.16, 10, 8);
   const dustMat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
+    map: softDustTex,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.46,
     depthWrite: false,
   });
   const dustPool = createPool(96, dustGeo, dustMat);

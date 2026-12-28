@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createWoodPBRTextures } from '../world/textures.js';
 
 const DEFAULT_PITCH = {
   batterStandX: -0.35,
@@ -9,7 +10,7 @@ const DEFAULT_PITCH = {
   idealHitZ: 9.0,
 };
 
-const SKIN_TONES = [0xf2c29b, 0xd99b72, 0xc27e54, 0xf6cfb0, 0x9d6442, 0xe4aa80];
+const SKIN_TONES = [0xe6b58f, 0xc98c63, 0xa36640, 0x7a4822, 0xd9a784];
 
 function stdMat(color, roughness = 0.68, metalness = 0.04) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -28,9 +29,9 @@ function createContactShadow(radius = 0.42) {
   const geom = new THREE.CircleGeometry(radius, 18);
   geom.rotateX(-Math.PI * 0.5);
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x0f1f14,
+    color: 0x0b160f,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.32,
     depthWrite: false,
   });
   const mesh = new THREE.Mesh(geom, mat);
@@ -40,34 +41,49 @@ function createContactShadow(radius = 0.42) {
 }
 
 /**
- * Stylized cricket willow bat with curved back spine, shoulder taper,
- * rubber grip handle, and sporty sticker stripe.
- * Origin sits at the middle of the handle grip (where hands hold it),
- * extending downward along local -Y, face toward +Z.
+ * Photorealistic English willow cricket bat with straight wood grain PBR map,
+ * curved back spine, shoulder taper, rubber grip handle, and sporty sticker stripe.
  */
 function createCricketBat() {
   const bat = new THREE.Group();
   bat.name = 'cricketBat';
 
-  const willowMat = stdMat(0xeed29c, 0.52, 0.04);
-  const spineMat = stdMat(0xe2be7e, 0.56, 0.04);
-  const gripMat = stdMat(0x162135, 0.85, 0.05);
-  const gripAccentMat = stdMat(0xffc83d, 0.62, 0.08);
-  const stickerBlueMat = stdMat(0x1d4ed8, 0.42, 0.12);
-  const stickerCoralMat = stdMat(0xff5a5f, 0.45, 0.1);
+  const willowPBR = createWoodPBRTextures('#e2ca9e', '#b08e5c', 4421);
+  const willowMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: willowPBR.map,
+    bumpMap: willowPBR.bumpMap,
+    bumpScale: 0.012,
+    roughness: 0.44,
+    metalness: 0.02,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.35,
+  });
+  const spineMat = new THREE.MeshStandardMaterial({
+    color: 0xd8bd8d,
+    map: willowPBR.map,
+    bumpMap: willowPBR.bumpMap,
+    bumpScale: 0.01,
+    roughness: 0.5,
+    metalness: 0.02,
+  });
+  const gripMat = stdMat(0x162135, 0.88, 0.04);
+  const gripAccentMat = stdMat(0xe6b42c, 0.56, 0.12);
+  const stickerBlueMat = stdMat(0x173e91, 0.38, 0.16);
+  const stickerCoralMat = stdMat(0xb8292f, 0.42, 0.12);
 
   // Rubber grip handle
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.30, 8), gripMat);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.30, 10), gripMat);
   handle.position.y = -0.04;
   handle.castShadow = true;
   bat.add(handle);
 
   // Gold knob & collar stripes
-  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.028, 8), gripAccentMat);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.028, 10), gripAccentMat);
   knob.position.y = 0.11;
   bat.add(knob);
 
-  const gripBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.045, 8), gripAccentMat);
+  const gripBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.045, 10), gripAccentMat);
   gripBand.position.y = -0.10;
   bat.add(gripBand);
 
@@ -84,7 +100,7 @@ function createCricketBat() {
   bat.add(blade);
 
   // Rounded toe guard at bottom of blade
-  const toe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.046), stdMat(0x1b2430, 0.78));
+  const toe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.046), stdMat(0x1b2430, 0.8));
   toe.position.y = -0.845;
   toe.castShadow = true;
   bat.add(toe);
@@ -116,17 +132,32 @@ function createCricketBat() {
 }
 
 /**
- * Helmet accessory with glossy dome, visor brim, and metallic face grill.
+ * Helmet accessory with glossy clearcoat dome, visor brim, and metallic titanium face grill.
  */
-function createHelmet(colorHex, accentHex = 0xffc83d) {
+function createHelmet(colorHex, accentHex = 0xe6b42c) {
   const helmet = new THREE.Group();
-  const shellMat = stdMat(colorHex, 0.28, 0.14);
-  const accentMat = stdMat(accentHex, 0.35, 0.22);
-  const grillMat = stdMat(0x273142, 0.38, 0.72);
+  const shellMat = new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    roughness: 0.22,
+    metalness: 0.18,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.14,
+  });
+  const accentMat = new THREE.MeshPhysicalMaterial({
+    color: accentHex,
+    roughness: 0.28,
+    metalness: 0.35,
+    clearcoat: 0.7,
+  });
+  const grillMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4454,
+    roughness: 0.24,
+    metalness: 0.88,
+  });
 
   // Rounded shell slightly larger than head
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.205, 14, 11, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.205, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
     shellMat
   );
   dome.position.y = 0.025;

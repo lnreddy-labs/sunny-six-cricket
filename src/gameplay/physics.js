@@ -180,14 +180,17 @@ export function createBallSystem(scene, config) {
 
   const { colorMap, bumpMap } = createCricketBallTextures();
   const ballGeo = new THREE.SphereGeometry(visualRadius, 28, 20);
-  const ballMat = new THREE.MeshStandardMaterial({
+  const ballMat = new THREE.MeshPhysicalMaterial({
     map: colorMap,
     bumpMap,
-    bumpScale: 0.018,
-    roughness: 0.2,
-    metalness: 0.06,
-    emissive: new THREE.Color(0x4a060d),
-    emissiveIntensity: 0.28,
+    bumpScale: 0.022,
+    roughness: 0.22,
+    metalness: 0.05,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.16,
+    reflectivity: 0.8,
+    emissive: new THREE.Color(0x3a050b),
+    emissiveIntensity: 0.14,
   });
 
   const mesh = new THREE.Mesh(ballGeo, ballMat);

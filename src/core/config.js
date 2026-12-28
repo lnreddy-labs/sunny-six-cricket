@@ -36,56 +36,56 @@ export const CONFIG = {
   },
 
   COLORS: {
-    // Turf & terrain
-    turfLight: 0x3ea84f,
-    turfDark: 0x2f8f3f,
-    turfDeep: 0x236f32,
-    turfApron: 0x297c38,
-    pitchClay: 0xd9be8a,
-    pitchWear: 0xc4a46e,
-    pitchCrease: 0xf8f6ed,
-    innerRingLine: 0xf5f5e9,
+    // Turf & terrain (authentic lush emerald stadium greens)
+    turfLight: 0x3b7a36,
+    turfDark: 0x2c6129,
+    turfDeep: 0x1e471d,
+    turfApron: 0x235221,
+    pitchClay: 0xc8ae80,
+    pitchWear: 0x9c8258,
+    pitchCrease: 0xf4f2ea,
+    innerRingLine: 0xf0eee4,
 
-    // Boundary & stadium accents
-    ropeCoral: 0xff6b57,
-    ropeWhite: 0xfdf8ee,
-    stadiumCream: 0xf4ead4,
-    stadiumNavy: 0x162744,
-    stadiumRoof: 0x223b63,
-    stadiumAmber: 0xf5a623,
-    stadiumTeal: 0x1e8fa3,
-    wood: 0xe6c38d,
-    woodDark: 0x9c6d3b,
+    // Boundary & stadium accents (broadcast navy, ivory, brushed gold)
+    ropeCoral: 0x1b365d,
+    ropeWhite: 0xebe6d9,
+    stadiumCream: 0xd9d2c4,
+    stadiumNavy: 0x132033,
+    stadiumRoof: 0x1e2c40,
+    stadiumAmber: 0xd49b2d,
+    stadiumTeal: 0x1e5c6b,
+    wood: 0xd2b07e,
+    woodDark: 0x7d5830,
 
-    // Teams & kit
-    batterPrimary: 0x1e56d9,   // Royal blue
-    batterSecondary: 0x143891,
-    batterGold: 0xffc93c,      // Gold trim
-    batterPad: 0xfaf7f0,
-    bowlerPrimary: 0xd9383a,   // Crimson
-    bowlerSecondary: 0x961f22,
-    bowlerWhite: 0xf7f5f0,
-    umpireCoat: 0x223047,
-    umpireHat: 0xfaf6ec,
-    skinTones: [0xf1c29b, 0xd99b72, 0xb5744c, 0x8d5524, 0xe8b896],
+    // Teams & kit (rich authentic sportswear tones)
+    batterPrimary: 0x173e91,   // Deep royal blue
+    batterSecondary: 0x0e2861,
+    batterGold: 0xe6b42c,      // Brushed gold trim
+    batterPad: 0xf0ede6,
+    bowlerPrimary: 0x9e1f24,   // Deep crimson
+    bowlerSecondary: 0x691317,
+    bowlerWhite: 0xeeece6,
+    umpireCoat: 0x1c2738,
+    umpireHat: 0xeeeae0,
+    skinTones: [0xe6b58f, 0xc98c63, 0xa36640, 0x7a4822, 0xd9a784],
 
-    // Ball
-    ballCrimson: 0xc82333,
-    ballSeam: 0xfaf3e0,
-    trailDefault: 0xffdf7a,
+    // Ball (deep Dukes/Kookaburra cherry leather)
+    ballCrimson: 0x8f121e,
+    ballSeam: 0xede5cf,
+    trailDefault: 0xffd970,
     trailSix: 0xff7b29,
     trailFour: 0x38d9ff,
     trailDefend: 0x9be5a8,
 
-    // Sky & golden-hour atmosphere
-    skyTop: 0x2b85d9,
-    skyMid: 0x73c2f5,
-    skyHorizon: 0xffd18d,
-    sunGlow: 0xfff0b5,
-    sunColor: 0xffe4a8,
-    hemiSky: 0x9bd3ff,
-    hemiGround: 0x4b7f36,
-    fogColor: 0xf2cfa0,
+    // Sky & golden-hour atmospheric scattering
+    skyTop: 0x1b4e8f,
+    skyMid: 0x5694cf,
+    skyHorizon: 0xf2c288,
+    sunGlow: 0xffe8b0,
+    sunColor: 0xffdaa0,
+    hemiSky: 0x8ab8e6,
+    hemiGround: 0x38572a,
+    fogColor: 0xd9b892,
 
     // UI palette (CSS hex strings)
     UI: {

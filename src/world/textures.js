@@ -36,7 +36,7 @@ function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, wrapS = THREE.Clamp
  * - Crisp white dashed 30-yard / inner circle ring
  * - Subtle boundary chalk line & soft inner halo around the square
  */
-export function createOutfieldTexture(config) {
+export function createOutfieldPBRTextures(config) {
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -50,102 +50,158 @@ export function createOutfieldTexture(config) {
   const pxPerMeter = (size / 2) / outfieldR;
   const rng = createRng(4242);
 
-  // Base vibrant emerald fill
-  ctx.fillStyle = '#2d8d3e';
+  // Roughness & bump canvases
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
+  rCtx.fillStyle = '#cfcfcf';
+  rCtx.fillRect(0, 0, size, size);
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Base authentic deep stadium emerald fill
+  ctx.fillStyle = '#295d28';
   ctx.fillRect(0, 0, size, size);
 
-  // Concentric mowed rings
-  const ringStepM = 4.0;
+  // Authentic concentric mowed rings (subtle, photorealistic contrast)
+  const ringStepM = 4.2;
   const maxRings = Math.ceil(outfieldR / ringStepM);
   for (let i = maxRings; i >= 1; i--) {
     const r = i * ringStepM * pxPerMeter;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = i % 2 === 0 ? '#3aa84c' : '#2f9341';
+    ctx.fillStyle = i % 2 === 0 ? '#367432' : '#2a6028';
     ctx.fill();
+
+    // Alternating grass nap sheen in roughness map
+    rCtx.beginPath();
+    rCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    rCtx.fillStyle = i % 2 === 0 ? '#bdbdbd' : '#dadada';
+    rCtx.fill();
   }
 
-  // Subtle cross-mowed sun bands along pitch axis (semi-transparent sheen)
+  // Authentic cross-mowed pitch-axis bands (classic Test match square sheen)
   ctx.save();
-  ctx.globalAlpha = 0.14;
-  const stripeW = 3.6 * pxPerMeter;
+  ctx.globalAlpha = 0.16;
+  const stripeW = 3.5 * pxPerMeter;
   const count = Math.ceil(size / stripeW);
   for (let i = 0; i < count; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#89e266' : '#185b25';
+    ctx.fillStyle = i % 2 === 0 ? '#78b85c' : '#163816';
     ctx.fillRect(i * stripeW, 0, stripeW, size);
   }
   ctx.restore();
 
-  // Slightly darker turf apron outside the boundary rope
+  rCtx.save();
+  rCtx.globalAlpha = 0.18;
+  for (let i = 0; i < count; i++) {
+    rCtx.fillStyle = i % 2 === 0 ? '#9e9e9e' : '#e4e4e4';
+    rCtx.fillRect(i * stripeW, 0, stripeW, size);
+  }
+  rCtx.restore();
+
+  // Subtle organic patchiness (real stadium turf has slight sun/moisture variation)
+  for (let i = 0; i < 42; i++) {
+    const px = rng() * size;
+    const py = rng() * size;
+    const pr = 24 + rng() * 68;
+    const grad = ctx.createRadialGradient(px, py, 2, px, py, pr);
+    const warm = rng() > 0.5;
+    grad.addColorStop(0, warm ? 'rgba(110, 145, 58, 0.10)' : 'rgba(20, 52, 22, 0.12)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Slightly darker turf apron outside the boundary cushion
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, size / 2 + 2, 0, Math.PI * 2);
   ctx.arc(cx, cy, boundaryR * pxPerMeter, 0, Math.PI * 2, true);
-  ctx.fillStyle = 'rgba(20, 72, 31, 0.42)';
+  ctx.fillStyle = 'rgba(16, 44, 18, 0.48)';
   ctx.fill('evenodd');
   ctx.restore();
 
-  // Warm sun-kissed center glow around the cricket square
-  const centerGlow = ctx.createRadialGradient(cx, cy, 4 * pxPerMeter, cx, cy, 18 * pxPerMeter);
-  centerGlow.addColorStop(0, 'rgba(130, 214, 96, 0.25)');
-  centerGlow.addColorStop(1, 'rgba(130, 214, 96, 0)');
+  // Warm natural grass tone around the central square
+  const centerGlow = ctx.createRadialGradient(cx, cy, 4 * pxPerMeter, cx, cy, 19 * pxPerMeter);
+  centerGlow.addColorStop(0, 'rgba(128, 168, 80, 0.16)');
+  centerGlow.addColorStop(1, 'rgba(128, 168, 80, 0)');
   ctx.fillStyle = centerGlow;
   ctx.beginPath();
-  ctx.arc(cx, cy, 18 * pxPerMeter, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 19 * pxPerMeter, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle stylized grass blades / stipple grain
+  // Fine organic grass-blade micro-noise (albedo + bump)
   ctx.save();
-  for (let i = 0; i < 6000; i++) {
+  bCtx.save();
+  for (let i = 0; i < 24000; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * (size * 0.495);
+    const rad = Math.sqrt(rng()) * (size * 0.498);
     const gx = cx + Math.cos(a) * rad;
     const gy = cy + Math.sin(a) * rad;
-    ctx.fillStyle = rng() > 0.45 ? 'rgba(125, 224, 98, 0.14)' : 'rgba(20, 75, 28, 0.14)';
-    ctx.fillRect(gx, gy, 2 + rng() * 2, 1.5);
+    const bright = rng() > 0.48;
+    ctx.fillStyle = bright ? 'rgba(126, 178, 82, 0.14)' : 'rgba(14, 42, 16, 0.16)';
+    const w = 1.2 + rng() * 1.8;
+    const h = 1.0 + rng() * 1.6;
+    ctx.fillRect(gx, gy, w, h);
+
+    bCtx.fillStyle = bright ? 'rgba(215, 215, 215, 0.35)' : 'rgba(48, 48, 48, 0.35)';
+    bCtx.fillRect(gx, gy, w, h);
   }
   ctx.restore();
+  bCtx.restore();
 
-  // Soft outer golden vignette edge
-  const edgeGrad = ctx.createRadialGradient(cx, cy, boundaryR * pxPerMeter * 0.85, cx, cy, outfieldR * pxPerMeter);
+  // Soft outer vignette shadow near stadium bowl
+  const edgeGrad = ctx.createRadialGradient(cx, cy, boundaryR * pxPerMeter * 0.80, cx, cy, outfieldR * pxPerMeter);
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(14, 48, 22, 0.30)');
+  edgeGrad.addColorStop(1, 'rgba(8, 26, 10, 0.42)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle boundary chalk halo right under the pillow rope
+  // Subtle boundary chalk line under the cushion
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 249, 232, 0.82)';
-  ctx.lineWidth = Math.max(3, 0.28 * pxPerMeter);
+  ctx.strokeStyle = 'rgba(242, 240, 230, 0.72)';
+  ctx.lineWidth = Math.max(2.5, 0.24 * pxPerMeter);
   ctx.beginPath();
   ctx.arc(cx, cy, boundaryR * pxPerMeter, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Crisp dashed 30-yard / inner fielding circle
-  ctx.strokeStyle = 'rgba(248, 246, 234, 0.92)';
-  ctx.lineWidth = Math.max(3.5, 0.22 * pxPerMeter);
-  ctx.setLineDash([Math.round(1.6 * pxPerMeter), Math.round(1.1 * pxPerMeter)]);
+  // Authentic white chalk 30-yard circle (soft slightly weathered paint)
+  ctx.strokeStyle = 'rgba(242, 240, 230, 0.86)';
+  ctx.lineWidth = Math.max(3, 0.2 * pxPerMeter);
+  ctx.setLineDash([Math.round(1.5 * pxPerMeter), Math.round(1.1 * pxPerMeter)]);
   ctx.beginPath();
   ctx.arc(cx, cy, innerR * pxPerMeter, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
-
-  // Inner faint solid accent line inside square for extra crisp arcade depth
-  ctx.strokeStyle = 'rgba(255, 250, 230, 0.22)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, (innerR - 0.6) * pxPerMeter, 0, Math.PI * 2);
-  ctx.stroke();
   ctx.restore();
 
-  return finalizeTexture(canvas);
+  const map = finalizeTexture(canvas);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = 8;
+  bumpMap.needsUpdate = true;
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = 8;
+  roughnessMap.needsUpdate = true;
+  return { map, bumpMap, roughnessMap };
+}
+
+export function createOutfieldTexture(config) {
+  return createOutfieldPBRTextures(config).map;
 }
 
 /**
  * Warm clay cricket pitch texture with popping, bowling, and return crease
  * white chalk markings, subtle darker bowler footmarks, and seam scuffs.
  */
-export function createPitchTexture(config) {
+export function createPitchPBRTextures(config) {
   const w = 512;
   const h = 1024;
   const canvas = document.createElement('canvas');
@@ -154,85 +210,142 @@ export function createPitchTexture(config) {
   const ctx = canvas.getContext('2d');
   const rng = createRng(9091);
 
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = w;
+  bumpCanvas.height = h;
+  const bCtx = bumpCanvas.getContext('2d');
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, w, h);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = w;
+  roughCanvas.height = h;
+  const rCtx = roughCanvas.getContext('2d');
+  rCtx.fillStyle = '#cccccc';
+  rCtx.fillRect(0, 0, w, h);
+
   const pitchW = config.PITCH.width;
   const pitchL = config.PITCH.length;
   const halfL = pitchL / 2;
 
-  // Map pitch coordinates (x in [-pitchW/2, pitchW/2], z in [-halfL, halfL]) to canvas pixels
   const toX = (x) => (0.5 + x / pitchW) * w;
   const toY = (z) => (0.5 + z / pitchL) * h;
 
-  // Warm sandy clay base gradient
+  // Authentic compacted sandy-loam clay base
   const baseGrad = ctx.createLinearGradient(0, 0, w, 0);
-  baseGrad.addColorStop(0, '#c8ac76');
-  baseGrad.addColorStop(0.14, '#dbc18d');
-  baseGrad.addColorStop(0.5, '#e3cb98');
-  baseGrad.addColorStop(0.86, '#dbc18d');
-  baseGrad.addColorStop(1, '#c8ac76');
+  baseGrad.addColorStop(0, '#a68d63');
+  baseGrad.addColorStop(0.12, '#bfa578');
+  baseGrad.addColorStop(0.5, '#cbb184');
+  baseGrad.addColorStop(0.88, '#bfa578');
+  baseGrad.addColorStop(1, '#a68d63');
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle green grass verge blended along outer left/right edges
-  const leftVerge = ctx.createLinearGradient(0, 0, w * 0.08, 0);
-  leftVerge.addColorStop(0, 'rgba(62, 160, 74, 0.55)');
-  leftVerge.addColorStop(1, 'rgba(62, 160, 74, 0)');
+  // Subtle green grass verge blended along outer edges
+  const leftVerge = ctx.createLinearGradient(0, 0, w * 0.11, 0);
+  leftVerge.addColorStop(0, 'rgba(46, 98, 42, 0.72)');
+  leftVerge.addColorStop(1, 'rgba(46, 98, 42, 0)');
   ctx.fillStyle = leftVerge;
-  ctx.fillRect(0, 0, w * 0.08, h);
+  ctx.fillRect(0, 0, w * 0.11, h);
 
-  const rightVerge = ctx.createLinearGradient(w, 0, w * 0.92, 0);
-  rightVerge.addColorStop(0, 'rgba(62, 160, 74, 0.55)');
-  rightVerge.addColorStop(1, 'rgba(62, 160, 74, 0)');
+  const rightVerge = ctx.createLinearGradient(w, 0, w * 0.89, 0);
+  rightVerge.addColorStop(0, 'rgba(46, 98, 42, 0.72)');
+  rightVerge.addColorStop(1, 'rgba(46, 98, 42, 0)');
   ctx.fillStyle = rightVerge;
-  ctx.fillRect(w * 0.92, 0, w * 0.08, h);
+  ctx.fillRect(w * 0.89, 0, w * 0.11, h);
 
-  // Subtle horizontal roller sheen bands
+  // Subtle heavy-roller sheen bands along pitch
   ctx.save();
+  rCtx.save();
   ctx.globalAlpha = 0.08;
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#fff5dc' : '#8c6e3b';
-    ctx.fillRect(0, (i / 16) * h, w, h / 16);
+  rCtx.globalAlpha = 0.16;
+  for (let i = 0; i < 20; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#f5ebd1' : '#6e5630';
+    ctx.fillRect(0, (i / 20) * h, w, h / 20);
+    rCtx.fillStyle = i % 2 === 0 ? '#a8a8a8' : '#e0e0e0';
+    rCtx.fillRect(0, (i / 20) * h, w, h / 20);
   }
   ctx.restore();
+  rCtx.restore();
 
-  // Organic sandy clay grain speckles
-  for (let i = 0; i < 3600; i++) {
+  // Fine compacted soil grain & bump micro-texture
+  for (let i = 0; i < 9500; i++) {
     const gx = rng() * w;
     const gy = rng() * h;
-    ctx.fillStyle = rng() > 0.5 ? 'rgba(255, 244, 214, 0.22)' : 'rgba(138, 106, 59, 0.18)';
-    const s = 1.5 + rng() * 2.5;
-    ctx.fillRect(gx, gy, s, s * (0.7 + rng() * 0.7));
+    const bright = rng() > 0.5;
+    ctx.fillStyle = bright ? 'rgba(240, 224, 188, 0.18)' : 'rgba(102, 76, 42, 0.22)';
+    const s = 1.0 + rng() * 2.2;
+    ctx.fillRect(gx, gy, s, s * (0.65 + rng() * 0.75));
+    bCtx.fillStyle = bright ? 'rgba(195,195,195,0.28)' : 'rgba(55,55,55,0.32)';
+    bCtx.fillRect(gx, gy, s, s);
   }
 
-  // Subtle darker bowler landing footmarks at both ends (just outside popping crease)
-  const drawFootmarkCluster = (cxM, czM, spreadX, spreadZ, alpha = 0.22) => {
-    for (let i = 0; i < 14; i++) {
+  // Authentic fine drying hairline cracks in the clay
+  ctx.save();
+  bCtx.save();
+  for (let i = 0; i < 65; i++) {
+    let cx = toX((rng() - 0.5) * 2.2);
+    let cy = toY((rng() - 0.5) * 16.5);
+    const segs = 3 + Math.floor(rng() * 5);
+    ctx.strokeStyle = `rgba(74, 54, 28, ${0.14 + rng() * 0.18})`;
+    ctx.lineWidth = 0.8 + rng() * 1.1;
+    bCtx.strokeStyle = 'rgba(24, 24, 24, 0.55)';
+    bCtx.lineWidth = 1.4;
+    ctx.beginPath();
+    bCtx.beginPath();
+    ctx.moveTo(cx, cy);
+    bCtx.moveTo(cx, cy);
+    for (let s = 0; s < segs; s++) {
+      cx += (rng() - 0.5) * 16;
+      cy += (rng() - 0.5) * 22;
+      ctx.lineTo(cx, cy);
+      bCtx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+    bCtx.stroke();
+  }
+  ctx.restore();
+  bCtx.restore();
+
+  // Subtle darker bowler landing footmarks & rough patches at both ends
+  const drawFootmarkCluster = (cxM, czM, spreadX, spreadZ, alpha = 0.28) => {
+    for (let i = 0; i < 18; i++) {
       const fx = toX(cxM + (rng() - 0.5) * spreadX);
       const fy = toY(czM + (rng() - 0.5) * spreadZ);
       const rx = 10 + rng() * 16;
       const ry = 18 + rng() * 28;
       const grad = ctx.createRadialGradient(fx, fy, 2, fx, fy, Math.max(rx, ry));
-      grad.addColorStop(0, `rgba(125, 92, 48, ${alpha})`);
-      grad.addColorStop(1, 'rgba(125, 92, 48, 0)');
+      grad.addColorStop(0, `rgba(92, 66, 34, ${alpha})`);
+      grad.addColorStop(1, 'rgba(92, 66, 34, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.ellipse(fx, fy, rx, ry, (rng() - 0.5) * 0.35, 0, Math.PI * 2);
       ctx.fill();
+
+      // Rough matte dirt in footmarks
+      const rGrad = rCtx.createRadialGradient(fx, fy, 2, fx, fy, Math.max(rx, ry));
+      rGrad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      rGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      rCtx.fillStyle = rGrad;
+      rCtx.beginPath();
+      rCtx.ellipse(fx, fy, rx, ry, 0, 0, Math.PI * 2);
+      rCtx.fill();
     }
   };
-  drawFootmarkCluster(-0.42, -config.PITCH.creaseZ + 0.35, 0.55, 1.3, 0.20);
-  drawFootmarkCluster(0.45, -config.PITCH.creaseZ + 0.55, 0.45, 1.1, 0.14);
-  drawFootmarkCluster(0.42, config.PITCH.creaseZ - 0.35, 0.55, 1.3, 0.20);
-  drawFootmarkCluster(-0.42, config.PITCH.creaseZ - 0.55, 0.45, 1.1, 0.14);
+  drawFootmarkCluster(-0.42, -config.PITCH.creaseZ + 0.35, 0.58, 1.35, 0.26);
+  drawFootmarkCluster(0.45, -config.PITCH.creaseZ + 0.55, 0.48, 1.15, 0.18);
+  drawFootmarkCluster(0.42, config.PITCH.creaseZ - 0.35, 0.58, 1.35, 0.26);
+  drawFootmarkCluster(-0.42, config.PITCH.creaseZ - 0.55, 0.48, 1.15, 0.18);
 
-  // Faint seam scuff / good-length bounce wear corridor
-  for (let i = 0; i < 48; i++) {
-    const sx = toX((rng() - 0.5) * 0.85);
-    const sy = toY(-4.5 + rng() * 10.5);
-    ctx.strokeStyle = `rgba(130, 96, 52, ${0.08 + rng() * 0.12})`;
-    ctx.lineWidth = 2 + rng() * 3;
+  // Seam scuff / good-length bounce wear corridor
+  for (let i = 0; i < 64; i++) {
+    const sx = toX((rng() - 0.5) * 0.9);
+    const sy = toY(-4.8 + rng() * 11.0);
+    ctx.strokeStyle = `rgba(98, 70, 36, ${0.10 + rng() * 0.16})`;
+    ctx.lineWidth = 1.5 + rng() * 2.5;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + (rng() - 0.5) * 8, sy + 6 + rng() * 16);
+    ctx.lineTo(sx + (rng() - 0.5) * 8, sy + 6 + rng() * 18);
     ctx.stroke();
   }
 
@@ -303,7 +416,18 @@ export function createPitchTexture(config) {
   drawCreaseSet(1);
   ctx.restore();
 
-  return finalizeTexture(canvas);
+  const map = finalizeTexture(canvas);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = 8;
+  bumpMap.needsUpdate = true;
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = 8;
+  roughnessMap.needsUpdate = true;
+  return { map, bumpMap, roughnessMap };
+}
+
+export function createPitchTexture(config) {
+  return createPitchPBRTextures(config).map;
 }
 
 /**
@@ -666,7 +790,7 @@ export function createScoreboardCanvas() {
  * Custom ShaderMaterial sky dome blending cerulean zenith into golden-peach
  * horizon with a soft atmospheric sun halo.
  */
-export function createSkyMaterial(config, sunDirection = new THREE.Vector3(-0.48, 0.34, -0.81)) {
+export function createSkyMaterial(config, sunDirection = new THREE.Vector3(0.17, 0.30, -0.94)) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -675,9 +799,10 @@ export function createSkyMaterial(config, sunDirection = new THREE.Vector3(-0.48
       uTopColor: { value: new THREE.Color(config.COLORS.skyTop) },
       uMidColor: { value: new THREE.Color(config.COLORS.skyMid) },
       uHorizonColor: { value: new THREE.Color(config.COLORS.skyHorizon) },
-      uBottomColor: { value: new THREE.Color(0x528246) },
+      uBottomColor: { value: new THREE.Color(0x283d24) },
       uSunColor: { value: new THREE.Color(config.COLORS.sunGlow) },
       uSunDir: { value: sunDirection.clone().normalize() },
+      uTime: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldDir;
@@ -694,31 +819,90 @@ export function createSkyMaterial(config, sunDirection = new THREE.Vector3(-0.48
       uniform vec3 uBottomColor;
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
+      uniform float uTime;
       varying vec3 vWorldDir;
+
+      // Fast smooth 2D value noise & FBM for realistic wispy golden-hour clouds
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.04 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
 
       void main() {
         vec3 dir = normalize(vWorldDir);
+        vec3 sunDir = normalize(uSunDir);
         float h = dir.y;
+        float sunAmt = max(dot(dir, sunDir), 0.0);
 
-        // Sky dome vertical gradient
+        // Rayleigh atmospheric scattering gradient
         vec3 col;
         if (h >= 0.0) {
-          float tMid = smoothstep(0.0, 0.28, h);
-          float tTop = smoothstep(0.22, 0.85, h);
+          float optical = pow(1.0 - clamp(h, 0.0, 1.0), 2.1);
+          float tMid = smoothstep(0.0, 0.32, h);
+          float tTop = smoothstep(0.24, 0.88, h);
           col = mix(uHorizonColor, uMidColor, tMid);
           col = mix(col, uTopColor, tTop);
+          // Horizon golden haze thickening near sun azimuth
+          float azGlow = 0.45 + 0.55 * pow(sunAmt, 3.0);
+          col = mix(col, uHorizonColor * vec3(1.08, 0.96, 0.82), optical * 0.42 * azGlow);
         } else {
           col = mix(uHorizonColor, uBottomColor, smoothstep(0.0, -0.22, h));
         }
 
-        // Warm golden horizon band
-        float horizonGlow = pow(1.0 - clamp(abs(h), 0.0, 1.0), 6.0);
-        col = mix(col, uHorizonColor * 1.06, horizonGlow * 0.48);
+        // Mie forward scattering halo & realistic glowing solar disc
+        col += uSunColor * pow(sunAmt, 8.0) * 0.22;
+        col += vec3(1.0, 0.91, 0.72) * pow(sunAmt, 42.0) * 0.38;
+        col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9985, 0.9996, sunAmt) * 1.4;
 
-        // Atmospheric sun halo around uSunDir (softened so UI stays razor sharp)
-        float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-        col += uSunColor * pow(sunAmt, 14.0) * 0.25;
-        col += vec3(1.0, 0.96, 0.86) * pow(sunAmt, 220.0) * 0.48;
+        // Procedural volumetric cloud layer projected onto sky plane
+        if (h > 0.03) {
+          vec2 uv = dir.xz / (h + 0.18);
+          vec2 wind1 = uv * 1.15 + vec2(uTime * 0.0085, uTime * 0.003);
+          vec2 wind2 = uv * 2.45 + vec2(uTime * 0.014, -uTime * 0.004);
+
+          float c1 = fbm(wind1);
+          float c2 = fbm(wind2 + c1 * 0.65);
+          float density = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.38);
+
+          // Fade clouds gracefully toward horizon haze
+          float horizonFade = smoothstep(0.03, 0.22, h);
+          density *= horizonFade * 0.78;
+
+          // Silver-lining & sunlit cloud shading
+          float sunEdge = fbm(wind1 + sunDir.xz * 0.14);
+          float lit = clamp((c1 - sunEdge) * 2.2 + 0.68, 0.25, 1.0);
+          vec3 cloudShadow = mix(vec3(0.46, 0.54, 0.68), uHorizonColor * 0.78, 0.35);
+          vec3 cloudLit = mix(vec3(0.98, 0.95, 0.90), vec3(1.0, 0.86, 0.62), pow(sunAmt, 2.0) * 0.75);
+          vec3 cloudCol = mix(cloudShadow, cloudLit, lit);
+          // Warm forward scattering rim through thin cloud edges near sun
+          cloudCol += uSunColor * pow(sunAmt, 5.0) * (1.0 - density * 0.55) * 0.32;
+
+          col = mix(col, cloudCol, density);
+        }
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -833,3 +1017,155 @@ export function createBoundaryMarkerTexture(label = '52M') {
 
   return finalizeTexture(canvas);
 }
+
+/**
+ * Weathered architectural concrete PBR texture pair for stadium bowl & footings.
+ */
+export function createConcretePBRTextures() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const rng = createRng(5511);
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bCtx = b.getContext('2d');
+
+  ctx.fillStyle = '#cfc9bc';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Subtle architectural panel seams
+  ctx.strokeStyle = 'rgba(60, 56, 50, 0.20)';
+  ctx.lineWidth = 2;
+  bCtx.strokeStyle = 'rgba(35, 35, 35, 0.6)';
+  bCtx.lineWidth = 3;
+  for (let i = 1; i < 4; i++) {
+    const p = (i / 4) * size;
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+    bCtx.beginPath(); bCtx.moveTo(0, p); bCtx.lineTo(size, p); bCtx.stroke();
+    bCtx.beginPath(); bCtx.moveTo(p, 0); bCtx.lineTo(p, size); bCtx.stroke();
+  }
+
+  // Fine mineral grain & weathering blotches
+  for (let i = 0; i < 8000; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const bright = rng() > 0.5;
+    const s = 1 + rng() * 3;
+    ctx.fillStyle = bright ? 'rgba(245, 240, 232, 0.14)' : 'rgba(72, 68, 60, 0.12)';
+    ctx.fillRect(x, y, s, s);
+    bCtx.fillStyle = bright ? 'rgba(185,185,185,0.22)' : 'rgba(65,65,65,0.25)';
+    bCtx.fillRect(x, y, s, s);
+  }
+
+  const map = finalizeTexture(c, { repeatX: 2, repeatY: 2, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  const bumpMap = new THREE.CanvasTexture(b);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(2, 2);
+  bumpMap.needsUpdate = true;
+  return { map, bumpMap };
+}
+
+/**
+ * Natural English ash / willow wood grain PBR textures for bat & stumps.
+ */
+export function createWoodPBRTextures(baseColor = '#dcc296', grainColor = '#a88450', seed = 3133) {
+  const w = 256;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const rng = createRng(seed);
+
+  const b = document.createElement('canvas');
+  b.width = w;
+  b.height = h;
+  const bCtx = b.getContext('2d');
+
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, w, h);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, w, h);
+
+  // Authentic vertical straight-grain willow/ash lines
+  for (let i = 0; i < 160; i++) {
+    const x = rng() * w;
+    const lw = 0.8 + rng() * 2.2;
+    ctx.strokeStyle = grainColor;
+    ctx.globalAlpha = 0.12 + rng() * 0.24;
+    ctx.lineWidth = lw;
+    bCtx.strokeStyle = rng() > 0.5 ? '#555555' : '#9c9c9c';
+    bCtx.globalAlpha = 0.35;
+    bCtx.lineWidth = lw;
+    ctx.beginPath();
+    bCtx.beginPath();
+    let cx = x;
+    ctx.moveTo(cx, 0);
+    bCtx.moveTo(cx, 0);
+    for (let y = 0; y <= h; y += 32) {
+      cx += Math.sin(y * 0.025 + i) * 1.1;
+      ctx.lineTo(cx, y);
+      bCtx.lineTo(cx, y);
+    }
+    ctx.stroke();
+    bCtx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  bCtx.globalAlpha = 1;
+
+  const map = finalizeTexture(c, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  const bumpMap = new THREE.CanvasTexture(b);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.needsUpdate = true;
+  return { map, bumpMap };
+}
+
+/**
+ * Soft Gaussian radial texture for realistic dust puffs and atmospheric pollen motes.
+ */
+export function createSoftParticleTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.32, 'rgba(255, 252, 244, 0.72)');
+  grad.addColorStop(0.68, 'rgba(255, 248, 232, 0.18)');
+  grad.addColorStop(1.0, 'rgba(255, 248, 232, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return finalizeTexture(canvas);
+}
+
+/**
+ * Crisp star-halo glow sprite texture for stadium floodlight towers.
+ */
+export function createFloodlightGlowTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+  grad.addColorStop(0.0, 'rgba(255, 253, 240, 0.95)');
+  grad.addColorStop(0.16, 'rgba(255, 242, 210, 0.55)');
+  grad.addColorStop(0.45, 'rgba(255, 224, 165, 0.14)');
+  grad.addColorStop(1.0, 'rgba(255, 210, 140, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return finalizeTexture(canvas);
+}
+

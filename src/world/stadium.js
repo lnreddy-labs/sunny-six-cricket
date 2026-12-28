@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import {
-  createOutfieldTexture,
-  createPitchTexture,
+  createOutfieldPBRTextures,
+  createPitchPBRTextures,
+  createConcretePBRTextures,
   createAdBoardTexture,
   createScoreboardCanvas,
   createSkyMaterial,
   createSightScreenTexture,
   createSunGlowTexture,
   createBoundaryMarkerTexture,
+  createFloodlightGlowTexture,
+  createSoftParticleTexture,
 } from './textures.js';
 
 /**
@@ -22,7 +25,7 @@ function createRng(seed = 2026) {
 }
 
 /**
- * Build the complete sun-drenched stylized arcade cricket stadium.
+ * Build the complete golden-hour hyper-realistic cricket stadium.
  *
  * Returns `{ group, update(dt, elapsed), triggerCrowdCheer(intensity), updateScoreboard(state), reset() }`.
  */
@@ -36,50 +39,49 @@ export function createStadium(scene, config) {
   const outfieldRadius = FIELD.boundaryRadius + 3;
 
   // ---------------------------------------------------------------------------
-  // 1. Lighting & golden-hour atmospheric fog
+  // 1. Lighting & golden-hour atmospheric haze (aerial perspective)
   // ---------------------------------------------------------------------------
-  scene.fog = new THREE.Fog(COLORS.fogColor, 82, 235);
+  scene.fog = new THREE.FogExp2(COLORS.fogColor, 0.0026);
 
-  const hemiLight = new THREE.HemisphereLight(COLORS.hemiSky, COLORS.hemiGround, 1.05);
+  const hemiLight = new THREE.HemisphereLight(COLORS.hemiSky, COLORS.hemiGround, 0.72);
   hemiLight.position.set(0, 50, 0);
   group.add(hemiLight);
 
-  // Primary warm golden afternoon key light casting crisp soft shadows on pitch & square
-  const sunLight = new THREE.DirectionalLight(COLORS.sunColor, 2.05);
-  sunLight.position.set(34, 38, 22);
+  // Primary warm golden afternoon key light casting razor-sharp soft shadows
+  const sunLight = new THREE.DirectionalLight(COLORS.sunColor, 2.55);
+  sunLight.position.set(34, 34, 22);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(4096, 4096);
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 120;
-  const frustum = 38;
+  sunLight.shadow.camera.far = 130;
+  const frustum = 40;
   sunLight.shadow.camera.left = -frustum;
   sunLight.shadow.camera.right = frustum;
   sunLight.shadow.camera.top = frustum;
   sunLight.shadow.camera.bottom = -frustum;
-  sunLight.shadow.bias = -0.00045;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.024;
   group.add(sunLight);
 
-  // Gentle opposite warm golden rim light so characters & stands feel sculpted
-  const rimLight = new THREE.DirectionalLight(0xffcf88, 0.58);
-  rimLight.position.set(-42, 20, -48);
+  // Cool sky fill / opposite warm rim so players & architecture feel deeply sculpted
+  const rimLight = new THREE.DirectionalLight(0xffcb80, 0.72);
+  rimLight.position.set(-44, 18, -50);
   group.add(rimLight);
 
   // ---------------------------------------------------------------------------
-  // 2. Sky dome, glowing stylized sun disc & drifting low-poly clouds
+  // 2. Sky dome with atmospheric scattering & volumetric FBM cloud shader
   // ---------------------------------------------------------------------------
-  // Position sun softly in upper center-right open sky, clear of top-left scorebug & scoreboard
   const visualSunDir = new THREE.Vector3(0.17, 0.30, -0.94).normalize();
-  const skyGeo = new THREE.SphereGeometry(220, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(240, 48, 32);
   const skyMat = createSkyMaterial(config, visualSunDir);
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.name = 'skyDome';
   group.add(skyDome);
 
-  // Soft radial-gradient billboard sun glow nestled gently in the open golden sky
+  // Subtle atmospheric sun halo sprite blended cleanly over the solar disc
   const sunGlowTex = createSunGlowTexture();
   const sunDiscGroup = new THREE.Group();
-  const sunPos = visualSunDir.clone().multiplyScalar(175);
+  const sunPos = visualSunDir.clone().multiplyScalar(190);
   sunDiscGroup.position.copy(sunPos);
 
   const sunHaloSprite = new THREE.Sprite(
@@ -89,72 +91,28 @@ export function createStadium(scene, config) {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
-      opacity: 0.56,
+      opacity: 0.48,
     })
   );
-  sunHaloSprite.scale.set(58, 58, 1);
+  sunHaloSprite.scale.set(66, 66, 1);
 
   const sunCoreSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: sunGlowTex,
       transparent: true,
-      blending: THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
-      opacity: 0.62,
+      opacity: 0.55,
     })
   );
-  sunCoreSprite.scale.set(18, 18, 1);
+  sunCoreSprite.scale.set(16, 16, 1);
 
   sunDiscGroup.add(sunHaloSprite, sunCoreSprite);
   group.add(sunDiscGroup);
 
-  // Drifting puffy low-poly cloud clusters
+  // Keep empty clouds array for update loop compatibility (clouds now rendered volumetrically in shader)
   const clouds = [];
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8ec,
-    roughness: 0.95,
-    metalness: 0.0,
-    emissive: 0xffdfad,
-    emissiveIntensity: 0.14,
-  });
-  const cloudPuffGeo = new THREE.IcosahedronGeometry(1, 1);
-
-  for (let i = 0; i < 14; i++) {
-    const cluster = new THREE.Group();
-    const angle = (i / 14) * Math.PI * 2 + rng() * 0.28;
-    const dist = 94 + rng() * 54;
-    const height = 39 + rng() * 22;
-    const scale = 0.85 + rng() * 0.95;
-
-    const puffs = 4 + Math.floor(rng() * 3);
-    for (let p = 0; p < puffs; p++) {
-      const puff = new THREE.Mesh(cloudPuffGeo, cloudMat);
-      const px = (p - (puffs - 1) / 2) * (3.1 + rng() * 1.1);
-      const py = (p === 1 || p === 2 ? 1.0 : 0.1) + rng() * 0.8;
-      const pz = (rng() - 0.5) * 2.2;
-      const sx = (2.6 + rng() * 1.5) * (p === 0 || p === puffs - 1 ? 0.78 : 1.08);
-      const sy = (1.6 + rng() * 0.9);
-      const sz = (2.1 + rng() * 1.1);
-      puff.position.set(px, py, pz);
-      puff.scale.set(sx, sy, sz);
-      cluster.add(puff);
-    }
-
-    cluster.scale.setScalar(scale);
-    cluster.position.set(Math.cos(angle) * dist, height, Math.sin(angle) * dist);
-    cluster.rotation.y = -angle + Math.PI / 2;
-    group.add(cluster);
-
-    clouds.push({
-      mesh: cluster,
-      angle,
-      dist,
-      height,
-      speed: 0.008 + rng() * 0.011,
-      bobPhase: rng() * Math.PI * 2,
-    });
-  }
 
   // ---------------------------------------------------------------------------
   // 3. Ground plane, mowed outfield disc & clay pitch strip
@@ -187,13 +145,16 @@ export function createStadium(scene, config) {
   collarRing.receiveShadow = true;
   group.add(collarRing);
 
-  // Mowed emerald/lime outfield disc
-  const outfieldTex = createOutfieldTexture(config);
+  // Mowed emerald outfield disc with PBR bump & directional nap roughness
+  const outfieldPBR = createOutfieldPBRTextures(config);
   const outfieldMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(outfieldRadius, 96),
+    new THREE.CircleGeometry(outfieldRadius, 128),
     new THREE.MeshStandardMaterial({
-      map: outfieldTex,
-      roughness: 0.92,
+      map: outfieldPBR.map,
+      bumpMap: outfieldPBR.bumpMap,
+      bumpScale: 0.035,
+      roughnessMap: outfieldPBR.roughnessMap,
+      roughness: 0.94,
       metalness: 0.0,
     })
   );
@@ -203,12 +164,15 @@ export function createStadium(scene, config) {
   outfieldMesh.name = 'outfield';
   group.add(outfieldMesh);
 
-  // Raised warm clay cricket pitch strip
-  const pitchTex = createPitchTexture(config);
+  // Raised compacted clay cricket pitch strip with PBR soil grain & hairline cracks
+  const pitchPBR = createPitchPBRTextures(config);
   const pitchMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(PITCH.width, PITCH.length),
     new THREE.MeshStandardMaterial({
-      map: pitchTex,
+      map: pitchPBR.map,
+      bumpMap: pitchPBR.bumpMap,
+      bumpScale: 0.026,
+      roughnessMap: pitchPBR.roughnessMap,
       roughness: 0.9,
       metalness: 0.0,
     })
@@ -219,12 +183,14 @@ export function createStadium(scene, config) {
   pitchMesh.name = 'pitch';
   group.add(pitchMesh);
 
-  // Faint border shadow strip around pitch edges for crisp depth
+  // Subtle natural turf verge blending around pitch edges
   const pitchBorder = new THREE.Mesh(
-    new THREE.PlaneGeometry(PITCH.width + 0.16, PITCH.length + 0.16),
+    new THREE.PlaneGeometry(PITCH.width + 0.08, PITCH.length + 0.08),
     new THREE.MeshStandardMaterial({
-      color: 0x267936,
-      roughness: 0.95,
+      color: 0x2a5c26,
+      roughness: 0.96,
+      transparent: true,
+      opacity: 0.55,
     })
   );
   pitchBorder.rotation.x = -Math.PI / 2;
@@ -233,16 +199,18 @@ export function createStadium(scene, config) {
   group.add(pitchBorder);
 
   // ---------------------------------------------------------------------------
-  // 4. Stylized boundary rope ring (InstancedMesh alternating coral & white)
+  // 4. Realistic broadcast padded boundary cushions (rounded Toblerone pillows)
   // ---------------------------------------------------------------------------
   const ropeCount = 144;
   const ropeRadius = FIELD.boundaryRadius;
-  const segLen = (2 * Math.PI * ropeRadius) / ropeCount * 0.94;
-  const ropeGeo = new THREE.BoxGeometry(segLen, 0.19, 0.28);
+  const segLen = (2 * Math.PI * ropeRadius) / ropeCount * 0.96;
+  // Triangular/trapezoidal padded cushion extruded along local X
+  const ropeGeo = new THREE.CylinderGeometry(0.16, 0.22, segLen, 6, 1);
+  ropeGeo.rotateZ(Math.PI / 2);
   const ropeMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.52,
-    metalness: 0.05,
+    roughness: 0.48,
+    metalness: 0.04,
     emissive: new THREE.Color(0xffb430),
     emissiveIntensity: 0.0,
   });
@@ -818,6 +786,20 @@ export function createStadium(scene, config) {
       }
     }
 
+    // Soft additive atmospheric halo around each active floodlight bank
+    const floodHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: createFloodlightGlowTexture(),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.52,
+      })
+    );
+    floodHalo.position.set(0, 0, 1.1);
+    floodHalo.scale.set(16, 12, 1);
+    headPivot.add(floodHalo);
+
     // Tiny red aviation warning beacon atop light head
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), beaconMat);
     beacon.position.set(0, 2.15, 0);
@@ -828,21 +810,32 @@ export function createStadium(scene, config) {
   });
 
   // ---------------------------------------------------------------------------
-  // 10. Stylized trees peeking through gaps between stands & outer perimeter
+  // 10. Natural foliage clusters framing stadium vista & outer perimeter
   // ---------------------------------------------------------------------------
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.9 });
-  const leafColors = [0x2e8b3e, 0x3ea84f, 0x5ab84e, 0x2a7636];
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c412c, roughness: 0.94 });
+  const leafColors = [0x2a5426, 0x35642e, 0x426e32, 0x224620, 0x4c7036];
   const leafMats = leafColors.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0.0 })
   );
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+  const crownGeo = new THREE.DodecahedronGeometry(1, 2);
+  {
+    const pos = crownGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const bump = 1.0 + 0.16 * Math.sin(vx * 4.3 + vz * 3.1) + 0.12 * Math.cos(vy * 5.2 - vx * 2.7);
+      pos.setXYZ(i, vx * bump, vy * bump, vz * bump);
+    }
+    crownGeo.computeVertexNormals();
+  }
 
   function addTree(x, z, scale = 1) {
     const tree = new THREE.Group();
     tree.position.set(x, 0, z);
 
     const trunkH = 3.2 * scale;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.42 * scale, trunkH, 7), trunkMat);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.40 * scale, trunkH, 8), trunkMat);
     trunk.position.y = trunkH / 2;
     trunk.castShadow = true;
     tree.add(trunk);
@@ -852,18 +845,22 @@ export function createStadium(scene, config) {
 
     const c1 = new THREE.Mesh(crownGeo, matMain);
     c1.position.set(0, trunkH + 1.45 * scale, 0);
-    c1.scale.set(2.4 * scale, 2.15 * scale, 2.4 * scale);
+    c1.scale.set(2.45 * scale, 2.05 * scale, 2.45 * scale);
     c1.castShadow = true;
 
     const c2 = new THREE.Mesh(crownGeo, matAccent);
-    c2.position.set(1.15 * scale, trunkH + 0.7 * scale, 0.7 * scale);
-    c2.scale.set(1.6 * scale, 1.45 * scale, 1.6 * scale);
+    c2.position.set(1.25 * scale, trunkH + 0.72 * scale, 0.75 * scale);
+    c2.scale.set(1.65 * scale, 1.4 * scale, 1.65 * scale);
 
     const c3 = new THREE.Mesh(crownGeo, matAccent);
-    c3.position.set(-1.1 * scale, trunkH + 0.95 * scale, -0.5 * scale);
-    c3.scale.set(1.5 * scale, 1.35 * scale, 1.5 * scale);
+    c3.position.set(-1.15 * scale, trunkH + 0.95 * scale, -0.55 * scale);
+    c3.scale.set(1.55 * scale, 1.35 * scale, 1.55 * scale);
 
-    tree.add(c1, c2, c3);
+    const c4 = new THREE.Mesh(crownGeo, matMain);
+    c4.position.set(0.3 * scale, trunkH + 2.35 * scale, -0.4 * scale);
+    c4.scale.set(1.35 * scale, 1.25 * scale, 1.35 * scale);
+
+    tree.add(c1, c2, c3, c4);
     group.add(tree);
   }
 
@@ -887,6 +884,34 @@ export function createStadium(scene, config) {
     const r = 74 + rng() * 14;
     addTree(Math.cos(a) * r, Math.sin(a) * r, 1.35 + rng() * 0.75);
   }
+
+  // ---------------------------------------------------------------------------
+  // 10b. Floating golden-hour atmospheric motes / stadium pollen
+  // ---------------------------------------------------------------------------
+  const moteCount = 160;
+  const motePos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 42;
+    motePos[i * 3 + 0] = Math.cos(a) * r;
+    motePos[i * 3 + 1] = 0.8 + rng() * 11.5;
+    motePos[i * 3 + 2] = Math.sin(a) * r;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const moteMat = new THREE.PointsMaterial({
+    color: 0xffe8b8,
+    map: createSoftParticleTexture(),
+    size: 0.24,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+  });
+  const motePoints = new THREE.Points(moteGeo, moteMat);
+  motePoints.name = 'atmosphericMotes';
+  group.add(motePoints);
 
   // ---------------------------------------------------------------------------
   // 11. Animation state & public API
@@ -917,6 +942,15 @@ export function createStadium(scene, config) {
   }
 
   function update(dt, elapsed = 0) {
+    // Animate volumetric FBM clouds in sky shader
+    if (skyMat.uniforms?.uTime) {
+      skyMat.uniforms.uTime.value = elapsed;
+    }
+
+    // Gentle drift of sunlit dust motes across pitch
+    motePoints.rotation.y = elapsed * 0.015;
+    motePoints.position.y = Math.sin(elapsed * 0.4) * 0.25;
+
     // Decay crowd cheer & boundary rope pulse energy smoothly
     if (cheerEnergy > 0.001) {
       cheerEnergy = Math.max(0, cheerEnergy - dt * 0.65);
