@@ -298,6 +298,54 @@ export function createFieldingController(config, fielders = [], keeper = null) {
   }
 
   /**
+   * Subtly nudges outfield/ring fielders from their home positions toward the
+   * batter's favored scoring side (+X off side for positive avgAimAngle,
+   * -X leg side for negative avgAimAngle). Safe to call between overs/balls;
+   * computed relative to homePos so positions never drift.
+   */
+  function shiftFieldForTendency(avgAimAngle) {
+    if (typeof avgAimAngle !== 'number' || !Number.isFinite(avgAimAngle)) {
+      return;
+    }
+
+    const maxAim = config.TIMING?.maxAimAngle ?? 1.15;
+    const clampedAim = THREE.MathUtils.clamp(avgAimAngle, -maxAim, maxAim);
+    const tendencyStrength = Math.abs(clampedAim) / Math.max(0.01, maxAim);
+    const maxShiftRad = 0.24; // ~13.7 deg max subtle tactical shift
+    const maxFielderR = boundaryRadius - 1.5;
+
+    for (let i = 0; i < fielders.length; i++) {
+      const f = fielders[i];
+      if (!f || !f.pos || !f.homePos) continue;
+
+      const hx = f.homePos.x;
+      const hz = f.homePos.z;
+      const homeR = Math.hypot(hx, hz);
+      if (homeR < 0.1) continue;
+
+      // Polar angle from straight down the pitch (-Z): + = off side (+X), - = leg side (-X)
+      const baseTheta = Math.atan2(hx, -hz);
+      let diff = clampedAim - baseTheta;
+      // Wrap shortest angular distance to [-PI, PI]
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const rawShift = diff * (0.28 * tendencyStrength);
+      const shift = Math.abs(clampedAim) < 0.08
+        ? 0
+        : THREE.MathUtils.clamp(rawShift, -maxShiftRad, maxShiftRad);
+
+      const newTheta = baseTheta + shift;
+      const r = THREE.MathUtils.clamp(homeR, 0, maxFielderR);
+      f.pos.x = Math.sin(newTheta) * r;
+      f.pos.z = -Math.cos(newTheta) * r;
+
+      const heading = Math.atan2(-f.pos.x, config.PITCH.idealHitZ - f.pos.z);
+      syncFielderVisual(f, heading);
+    }
+  }
+
+  /**
    * Returns fielders smoothly to their home positions and clears chase state.
    */
   function reset() {
@@ -322,6 +370,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
   return {
     evaluateHit,
     checkBowled,
+    shiftFieldForTendency,
     reset,
   };
 }

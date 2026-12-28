@@ -1170,6 +1170,28 @@ export function createFloodlightGlowTexture() {
 }
 
 /**
+ * Soft circular radial strobe texture for twinkling crowd camera flashes.
+ * Bright pinpoint center tapering smoothly to transparent edges.
+ */
+export function createCameraFlashTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.18, 'rgba(255, 252, 240, 0.92)');
+  grad.addColorStop(0.42, 'rgba(220, 236, 255, 0.36)');
+  grad.addColorStop(0.72, 'rgba(200, 224, 255, 0.08)');
+  grad.addColorStop(1.0, 'rgba(200, 224, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return finalizeTexture(canvas);
+}
+
+/**
  * Dense photorealistic stadium crowd texture simulating thousands of seated spectators
  * across stepped concrete rows with realistic aisles, railings, and team color mix.
  */

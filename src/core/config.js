@@ -116,6 +116,15 @@ export const CONFIG = {
   },
 
   MODES: {
+    super: {
+      id: 'super',
+      label: 'Super Over',
+      overs: 1,
+      totalBalls: 6,
+      target: 14,
+      maxWickets: 2,
+      freeHit: false,
+    },
     two: {
       id: 'two',
       label: '2 Overs',

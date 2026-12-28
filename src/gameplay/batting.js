@@ -271,7 +271,7 @@ export function createBattingController(scene, config) {
 
   /**
    * Evaluates a swing attempt against the current ball state and delivery.
-   * Returns { hit, quality, launchVel, impactPos, timingErrorMs, sweetSpotProgress, swingProgressAtHit }.
+   * Returns { hit, quality, isEdge, launchVel, impactPos, timingErrorMs, sweetSpotProgress, swingProgressAtHit }.
    *
    * timingErrorMs: negative = EARLY, positive = LATE, 0 = dead center at idealContactZ.
    */
@@ -281,6 +281,7 @@ export function createBattingController(scene, config) {
       return {
         hit: false,
         quality: 'MISS',
+        isEdge: false,
         launchVel: null,
         impactPos: null,
         timingErrorMs: null,
@@ -320,6 +321,7 @@ export function createBattingController(scene, config) {
       return {
         hit: false,
         quality: 'MISS',
+        isEdge: false,
         launchVel: null,
         impactPos: ballState.pos.clone(),
         timingErrorMs,
@@ -428,9 +430,12 @@ export function createBattingController(scene, config) {
     ballState.maxHeight = impactPos.y;
     ballState.peakHeight = impactPos.y;
 
+    const isEdge = quality === 'EARLY' || quality === 'LATE';
+
     return {
       hit: true,
       quality,
+      isEdge,
       launchVel,
       impactPos,
       timingErrorMs,

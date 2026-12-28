@@ -496,6 +496,125 @@ export function createAudioEngine() {
     osc.stop(now + 0.045);
   }
 
+  function playStadiumHorn() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+
+    // Warm C-major stadium brass fanfare bus so it blends cleanly under crowd roar
+    const hornBus = ctx.createGain();
+    hornBus.gain.setValueAtTime(0.32, now);
+    hornBus.connect(masterGain);
+
+    // Subtle brassy breath puff on the opening horn attack
+    spawnNoiseBurst(now, 0.09, 'bandpass', 880, 1.8, 0.08, 1200);
+    spawnNoiseBurst(now + 0.14, 0.12, 'bandpass', 1050, 1.6, 0.09, 1450);
+
+    // Uplifting two-stage stadium brass swell: G4 call into lush C-major chord
+    const voices = [
+      // Brief energetic pickup note (G4)
+      { freq: 392.0, t: 0.0, d: 0.24, g: 0.28, atk: 0.035, openF: 1650 },
+      // Soaring main chord swell (C3 pedal, G4, C5, E5)
+      { freq: 130.81, t: 0.13, d: 1.15, g: 0.24, atk: 0.08, openF: 780 },
+      { freq: 392.0, t: 0.13, d: 1.05, g: 0.22, atk: 0.075, openF: 1950 },
+      { freq: 523.25, t: 0.14, d: 1.12, g: 0.30, atk: 0.08, openF: 2350 },
+      { freq: 659.25, t: 0.16, d: 1.10, g: 0.22, atk: 0.095, openF: 2600 },
+    ];
+
+    for (const v of voices) {
+      const start = now + v.t;
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscA.type = 'sawtooth';
+      oscB.type = 'sawtooth';
+      oscA.frequency.setValueAtTime(v.freq, start);
+      oscB.frequency.setValueAtTime(v.freq, start);
+      // Gentle chorus detune for authentic multi-player brass warmth
+      oscA.detune.setValueAtTime(-7, start);
+      oscB.detune.setValueAtTime(7, start);
+
+      // Brass lip-bloom filter envelope
+      filter.type = 'lowpass';
+      filter.Q.value = 1.35;
+      filter.frequency.setValueAtTime(Math.max(260, v.freq * 1.1), start);
+      filter.frequency.exponentialRampToValueAtTime(v.openF, start + v.atk + 0.12);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(380, v.openF * 0.48), start + v.d);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(v.g, start + v.atk);
+      gain.gain.setValueAtTime(v.g * 0.86, start + v.d * 0.42);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + v.d);
+
+      oscA.connect(filter);
+      oscB.connect(filter);
+      filter.connect(gain);
+      gain.connect(hornBus);
+
+      oscA.start(start);
+      oscB.start(start);
+      oscA.stop(start + v.d + 0.04);
+      oscB.stop(start + v.d + 0.04);
+    }
+  }
+
+  function playGloveThwack() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    const jitter = 0.93 + Math.random() * 0.14;
+
+    // 1. Padded leather pocket thump absorbing ball momentum
+    const thumpOsc = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thumpOsc.type = 'sine';
+    thumpOsc.frequency.setValueAtTime(195 * jitter, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(62 * jitter, now + 0.075);
+
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.linearRampToValueAtTime(0.48, now + 0.003);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(masterGain);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.1);
+
+    // 2. Hollow cupped leather body slap
+    spawnNoiseBurst(now, 0.055, 'bandpass', 620 * jitter, 2.2, 0.42);
+
+    // 3. Crisp leather-on-leather seam pop
+    spawnNoiseBurst(now, 0.028, 'bandpass', 2100 * jitter, 3.1, 0.36);
+  }
+
+  function playEdgeSnick() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    const jitter = 0.95 + Math.random() * 0.1;
+
+    // 1. Thin woody willow edge tick
+    const tickOsc = ctx.createOscillator();
+    const tickGain = ctx.createGain();
+    tickOsc.type = 'triangle';
+    tickOsc.frequency.setValueAtTime(2200 * jitter, now);
+    tickOsc.frequency.exponentialRampToValueAtTime(1250 * jitter, now + 0.022);
+
+    tickGain.gain.setValueAtTime(0.0001, now);
+    tickGain.gain.linearRampToValueAtTime(0.18, now + 0.0015);
+    tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+
+    tickOsc.connect(tickGain);
+    tickGain.connect(masterGain);
+    tickOsc.start(now);
+    tickOsc.stop(now + 0.032);
+
+    // 2. Crisp UltraEdge-style high-mid snick transient
+    spawnNoiseBurst(now, 0.016, 'bandpass', 4200 * jitter, 3.8, 0.26);
+
+    // 3. Subtle dry upper harmonic snap
+    spawnNoiseBurst(now, 0.012, 'bandpass', 6800 * jitter, 2.6, 0.14);
+  }
+
   return {
     unlock,
     setMuted,
@@ -507,5 +626,8 @@ export function createAudioEngine() {
     playWhoosh,
     playOverChime,
     playClick,
+    playStadiumHorn,
+    playGloveThwack,
+    playEdgeSnick,
   };
 }

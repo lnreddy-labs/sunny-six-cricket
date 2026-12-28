@@ -13,6 +13,7 @@ import {
   createSoftParticleTexture,
   createCrowdTierTexture,
   createRibbonLEDTexture,
+  createCameraFlashTexture,
 } from './textures.js';
 
 /**
@@ -644,6 +645,164 @@ export function createStadium(scene, config) {
     group.add(col);
   }
 
+  // ---------------------------------------------------------------------------
+  // 8c. Alive 360° Atmosphere: Crowd Camera Flashes & Boundary Cheer Wave Shimmer
+  // ---------------------------------------------------------------------------
+  const flashCount = 420;
+  const flashPos = new Float32Array(flashCount * 3);
+  const flashPhase = new Float32Array(flashCount);
+  const flashSpeed = new Float32Array(flashCount);
+  const flashSize = new Float32Array(flashCount);
+  const flashAngle = new Float32Array(flashCount);
+
+  for (let i = 0; i < flashCount; i++) {
+    const a = rng() * Math.PI * 2;
+    const isUpper = i >= 200;
+    let r, y;
+    if (isUpper) {
+      // Upper bowl: y = 12.0..21.0, r = 64.2..72.0 (offset 0.35m inward)
+      const t = 0.10 + rng() * 0.80;
+      r = 64.2 + t * (72.0 - 64.2) - 0.35;
+      y = 12.0 + t * 9.0;
+    } else {
+      // Lower bowl: y = 1.1..8.7, r = 57.5..64.5 (offset 0.35m inward)
+      const t = 0.14 + rng() * 0.76;
+      r = 57.5 + t * (64.5 - 57.5) - 0.35;
+      y = 1.1 + t * 7.6;
+    }
+    flashPos[i * 3 + 0] = Math.cos(a) * r;
+    flashPos[i * 3 + 1] = y;
+    flashPos[i * 3 + 2] = Math.sin(a) * r;
+    flashPhase[i] = rng() * Math.PI * 2;
+    flashSpeed[i] = 0.9 + rng() * 2.4;
+    flashSize[i] = 1.15 + rng() * 1.45;
+    flashAngle[i] = a;
+  }
+
+  const flashGeo = new THREE.BufferGeometry();
+  flashGeo.setAttribute('position', new THREE.BufferAttribute(flashPos, 3));
+  flashGeo.setAttribute('aPhase', new THREE.BufferAttribute(flashPhase, 1));
+  flashGeo.setAttribute('aSpeed', new THREE.BufferAttribute(flashSpeed, 1));
+  flashGeo.setAttribute('aSize', new THREE.BufferAttribute(flashSize, 1));
+  flashGeo.setAttribute('aAngle', new THREE.BufferAttribute(flashAngle, 1));
+
+  const flashTex = createCameraFlashTexture();
+  const flashPixelRatio = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const flashMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uMap: { value: flashTex },
+      uActivity: { value: 0.34 },
+      uBurst: { value: 0.0 },
+      uPixelRatio: { value: flashPixelRatio },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aPhase;
+      attribute float aSpeed;
+      attribute float aSize;
+      attribute float aAngle;
+      uniform float uTime;
+      uniform float uActivity;
+      uniform float uBurst;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      varying float vWarm;
+
+      void main() {
+        float idlePulse = pow(max(0.0, sin(uTime * aSpeed + aPhase)), 30.0);
+        float burstPulse = pow(max(0.0, sin(uTime * (aSpeed * 2.0 + 3.4) + aPhase * 1.3 + aAngle * 2.0)), 10.0);
+        vAlpha = min(1.0, idlePulse * uActivity + burstPulse * uBurst * 1.15);
+        vWarm = fract(aPhase * 1.73);
+
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        float burstScale = 1.0 + min(0.55, uBurst * 0.32);
+        gl_PointSize = clamp(aSize * burstScale * uPixelRatio * (270.0 / max(1.0, -mvPosition.z)), 0.0, 28.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying float vAlpha;
+      varying float vWarm;
+
+      void main() {
+        if (vAlpha < 0.01) discard;
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        if (tex.a < 0.01) discard;
+        vec3 coolFlash = vec3(0.92, 0.96, 1.0);
+        vec3 warmFlash = vec3(1.0, 0.95, 0.80);
+        vec3 col = mix(coolFlash, warmFlash, vWarm * 0.65);
+        gl_FragColor = vec4(col * tex.rgb, tex.a * vAlpha);
+      }
+    `,
+  });
+
+  const crowdFlashes = new THREE.Points(flashGeo, flashMat);
+  crowdFlashes.name = 'crowdCameraFlashes';
+  crowdFlashes.frustumCulled = false;
+  group.add(crowdFlashes);
+
+  // Subtle 360° crowd cheer wave shimmer pulsing around both seating decks during cheers
+  const cheerWaveMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uStrength: { value: 0.0 },
+      uColor: { value: new THREE.Color(0xffdf8a) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vLocalPos;
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uStrength;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      varying vec3 vLocalPos;
+      void main() {
+        if (uStrength < 0.005) discard;
+        float theta = atan(vLocalPos.z, vLocalPos.x);
+        float wave1 = pow(0.5 + 0.5 * sin(theta * 2.0 - uTime * 3.4), 3.0);
+        float wave2 = pow(0.5 + 0.5 * sin(theta * 5.0 + uTime * 2.1 + vUv.y * 3.0), 4.0) * 0.35;
+        float vFade = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.76, vUv.y);
+        float alpha = (wave1 + wave2) * vFade * uStrength;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const lowerWaveMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(64.15, 57.15, 7.6, 72, 1, true),
+    cheerWaveMat
+  );
+  lowerWaveMesh.position.y = 4.9;
+  lowerWaveMesh.name = 'lowerCrowdCheerWave';
+  lowerWaveMesh.visible = false;
+  group.add(lowerWaveMesh);
+
+  const upperWaveMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(71.65, 63.85, 9.0, 72, 1, true),
+    cheerWaveMat
+  );
+  upperWaveMesh.position.y = 16.5;
+  upperWaveMesh.name = 'upperCrowdCheerWave';
+  upperWaveMesh.visible = false;
+  group.add(upperWaveMesh);
+
   // Keep empty crowd/pennant arrays for clean compatibility with update()
   const crowdData = [];
   const pennants = [];
@@ -880,6 +1039,7 @@ export function createStadium(scene, config) {
       starOpacity: 0.0,
       moteColor: 0xffe8b8,
       moteOpacity: 0.42,
+      flashActivity: 0.34,
       exposure: 0.94,
     },
     day: {
@@ -903,6 +1063,7 @@ export function createStadium(scene, config) {
       starOpacity: 0.0,
       moteColor: 0xffffff,
       moteOpacity: 0.20,
+      flashActivity: 0.20,
       exposure: 0.92,
     },
     night: {
@@ -926,6 +1087,7 @@ export function createStadium(scene, config) {
       starOpacity: 0.88,
       moteColor: 0xfff3d4,
       moteOpacity: 0.34,
+      flashActivity: 0.95,
       exposure: 1.05,
     },
   };
@@ -967,18 +1129,25 @@ export function createStadium(scene, config) {
     starMat.opacity = p.starOpacity;
     moteMat.color.setHex(p.moteColor);
     moteMat.opacity = p.moteOpacity;
+    flashMat.uniforms.uActivity.value = p.flashActivity;
 
     return p;
   }
 
   let cheerEnergy = 0;
   let ropePulseEnergy = 0;
+  let flashBurstEnergy = 0;
   let lastScoreboardSignature = '';
 
   function triggerCrowdCheer(intensity = 1.0) {
     cheerEnergy = Math.min(2.4, Math.max(cheerEnergy, intensity));
     if (intensity >= 0.8) {
       ropePulseEnergy = Math.min(2.2, Math.max(ropePulseEnergy, intensity));
+    }
+    if (intensity >= 0.7) {
+      flashBurstEnergy = Math.min(2.4, Math.max(flashBurstEnergy, intensity * 1.15));
+    } else if (intensity > 0) {
+      flashBurstEnergy = Math.min(1.1, Math.max(flashBurstEnergy, intensity * 0.4));
     }
   }
 
@@ -1018,9 +1187,12 @@ export function createStadium(scene, config) {
     motePoints.rotation.y = elapsed * 0.015;
     motePoints.position.y = Math.sin(elapsed * 0.4) * 0.25;
 
-    // Decay crowd cheer & boundary rope pulse energy smoothly
+    // Decay crowd cheer, camera flash burst & boundary rope pulse energy smoothly
     if (cheerEnergy > 0.001) {
       cheerEnergy = Math.max(0, cheerEnergy - dt * 0.65);
+    }
+    if (flashBurstEnergy > 0.001) {
+      flashBurstEnergy = Math.max(0, flashBurstEnergy - dt * 0.72);
     }
     if (ropePulseEnergy > 0.001) {
       ropePulseEnergy = Math.max(0, ropePulseEnergy - dt * 0.85);
@@ -1056,8 +1228,25 @@ export function createStadium(scene, config) {
       f.mesh.rotation.y = f.baseRotY + Math.sin(elapsed * 3.8 * windBoost + f.phase) * 0.28;
     }
 
+    // Smoothly scroll mid-tier LED broadcast ribbon around the bowl (UVs are flipped X, so +offset scrolls right-to-left)
+    ribbonTex.offset.x = (ribbonTex.offset.x + dt * (0.032 + cheerEnergy * 0.055)) % 1;
     // Subtle LED mid-tier ribbon shimmer when crowd roars
     ribbonMat.emissiveIntensity = 0.52 + Math.min(0.65, cheerEnergy * 0.35) + Math.sin(elapsed * 4.0) * 0.04;
+
+    // Update twinkling crowd camera flashes shader
+    flashMat.uniforms.uTime.value = elapsed;
+    flashMat.uniforms.uBurst.value = flashBurstEnergy;
+
+    // Subtle 360° crowd cheer wave shimmer pulsing around both seating decks during cheers
+    const showWave = cheerEnergy > 0.01;
+    lowerWaveMesh.visible = showWave;
+    upperWaveMesh.visible = showWave;
+    if (showWave) {
+      cheerWaveMat.uniforms.uTime.value = elapsed;
+      cheerWaveMat.uniforms.uStrength.value = Math.min(0.38, cheerEnergy * 0.24);
+    } else if (cheerWaveMat.uniforms.uStrength.value !== 0) {
+      cheerWaveMat.uniforms.uStrength.value = 0;
+    }
 
     // Animate crowd: only when instanced crowd exists
     if (crowdCount > 0) {
@@ -1087,10 +1276,16 @@ export function createStadium(scene, config) {
   function reset() {
     cheerEnergy = 0;
     ropePulseEnergy = 0;
+    flashBurstEnergy = 0;
     ropeMat.emissiveIntensity = 0;
     markerFaceMat.emissiveIntensity = 0.08;
     wedgeTurfMat.emissiveIntensity = 0;
     ropeMesh.scale.y = 1.0;
+    ribbonTex.offset.x = 0;
+    flashMat.uniforms.uBurst.value = 0;
+    cheerWaveMat.uniforms.uStrength.value = 0;
+    lowerWaveMesh.visible = false;
+    upperWaveMesh.visible = false;
     lastScoreboardSignature = '';
     scoreboard.draw(null);
   }

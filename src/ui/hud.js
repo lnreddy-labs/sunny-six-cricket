@@ -98,6 +98,15 @@ const SVG = {
       <path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>
     </svg>
   `,
+  wagon: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.16"/>
+      <circle cx="12" cy="12" r="3.6" stroke-dasharray="2 2"/>
+      <line x1="12" y1="12" x2="12" y2="3"/>
+      <line x1="12" y1="12" x2="19.5" y2="7.5"/>
+      <line x1="12" y1="12" x2="6.2" y2="18.2"/>
+    </svg>
+  `,
   menu: `
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M3 10.5L12 3l9 7.5"/>
@@ -217,6 +226,7 @@ export function createHUD(rootEl, bus, config) {
       <div class="ss-title-actions">
         <div class="ss-selectors-row">
           <div class="ss-pill-group" role="group" aria-label="Match mode">
+            <button type="button" class="ss-btn ss-pill is-mode" data-mode="super">Super Over</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="two">2 Overs</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="five">5 Overs</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="free">Free Hit</button>
@@ -277,6 +287,9 @@ export function createHUD(rootEl, bus, config) {
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-camera" title="Toggle Camera [C]" aria-label="Toggle Camera">
             ${SVG.camera}
+          </button>
+          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-wagon" title="Wagon Wheel [H]" aria-label="Toggle Wagon Wheel">
+            ${SVG.wagon}
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-lighting" title="Time of Day [L]" aria-label="Cycle Time of Day">
             ${SVG.lighting}
@@ -438,6 +451,7 @@ export function createHUD(rootEl, bus, config) {
 
     btnMute: q('[data-role="btn-mute"]'),
     btnCamera: q('[data-role="btn-camera"]'),
+    btnWagon: q('[data-role="btn-wagon"]'),
     btnLighting: q('[data-role="btn-lighting"]'),
     btnRestart: q('[data-role="btn-restart"]'),
     btnMenu: q('[data-role="btn-menu"]'),
@@ -492,6 +506,9 @@ export function createHUD(rootEl, bus, config) {
 
   el.btnMute.addEventListener('click', stopAndEmit(bus, 'ui:toggleMute'));
   el.btnCamera.addEventListener('click', stopAndEmit(bus, 'ui:toggleCamera'));
+  if (el.btnWagon) {
+    el.btnWagon.addEventListener('click', stopAndEmit(bus, 'ui:toggleWagonWheel'));
+  }
   if (el.btnLighting) {
     el.btnLighting.addEventListener('click', stopAndEmit(bus, 'ui:toggleLighting'));
   }

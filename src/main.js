@@ -18,6 +18,7 @@ import { createCameraController } from './fx/camera.js';
 import { createParticleSystem } from './fx/particles.js';
 import { createAudioEngine } from './fx/audio.js';
 import { createHUD } from './ui/hud.js';
+import { createHawkEye } from './ui/hawkeye.js';
 
 const { STATES, TIMING } = CONFIG;
 
@@ -90,6 +91,7 @@ function init() {
   const particles = createParticleSystem(scene, CONFIG);
   const audio = createAudioEngine();
   const hud = createHUD(hudRoot, bus, CONFIG);
+  const hawkeye = createHawkEye(hudRoot);
 
   cameraCtrl.setMode(state.cameraMode);
   stadium.updateScoreboard(state);
@@ -121,6 +123,8 @@ function init() {
   let lastSwingQuality = null;
   let pendingClearOver = false;
   let stepDustTimer = 0;
+  let shotLog = [];
+  let aimHistory = [];
 
   // Scratch vectors (zero per-frame alloc)
   const prevBallPos = new THREE.Vector3();
@@ -190,6 +194,10 @@ function init() {
     }
     stumps.reset();
     fielding.reset();
+    if (aimHistory.length >= 2) {
+      const avgAimAngle = aimHistory.reduce((sum, a) => sum + a, 0) / aimHistory.length;
+      fielding.shiftFieldForTendency(avgAimAngle);
+    }
     clearBallVisuals();
     swungThisBall = false;
     swingActive = false;
@@ -217,6 +225,9 @@ function init() {
     lastSwingProgress = null;
     lastSwingQuality = null;
     pendingClearOver = false;
+    shotLog = [];
+    aimHistory = [];
+    hawkeye.reset();
     particles.reset();
     stumps.reset();
     bowling.reset();
@@ -233,6 +244,9 @@ function init() {
     audio.unlock();
     audio.playClick();
     hud.hideMatchOver();
+    shotLog = [];
+    aimHistory = [];
+    hawkeye.reset();
     particles.reset();
     stumps.reset();
     bowling.reset();
@@ -281,8 +295,42 @@ function init() {
     hud.render(state, { delivery: currentDelivery });
   }
 
+  function showDeliveryPitchMap(outcome, isWicket = false) {
+    if (!currentDelivery) return;
+    const bp = ballSystem.state.pitchBouncePos;
+    hawkeye.showPitchMap({
+      bounceX: bp ? bp.x : (currentDelivery.targetBounceX ?? 0),
+      bounceZ: bp ? bp.z : (currentDelivery.targetBounceZ ?? 2.0),
+      type: currentDelivery.type,
+      label: currentDelivery.label,
+      speedKph: currentDelivery.speedKph,
+      color: currentDelivery.color,
+      outcome,
+      isWicket,
+      swingX: currentDelivery.swingAccelX ?? 0,
+    });
+  }
+
+  function recordShotEntry(outcome, runs, isWicket, distance) {
+    const ballPos = ballSystem.state.pos;
+    const dx = ballPos.x;
+    const dz = ballPos.z - CONFIG.PITCH.idealHitZ;
+    const angle = Math.atan2(dx, -dz);
+    shotLog.push({
+      angle,
+      distance: Math.max(0, Number(distance) || 0),
+      runs: Math.max(0, Number(runs) || 0),
+      outcome,
+      isWicket: Boolean(isWicket),
+    });
+    if (!isWicket && runs > 0) {
+      aimHistory.push(angle);
+    }
+  }
+
   function resolveWicket(outcome, label, subtext) {
     recordBallResult({ symbol: 'W', runs: 0, isWicket: true, outcome });
+    showDeliveryPitchMap(outcome, true);
     umpireSignal = 'out';
     hitStopTimer = TIMING.hitStopWicket;
     slowMoTimer = 1.15;
@@ -295,6 +343,8 @@ function init() {
 
   function resolveDotBall(subtext = '') {
     recordBallResult({ symbol: '•', runs: 0, isWicket: false, outcome: 'DOT' });
+    showDeliveryPitchMap('DOT', false);
+    audio.playGloveThwack();
     umpireSignal = 'idle';
     hud.showBanner('DOT BALL', 'dot', subtext);
     setPhase(STATES.BALL_DEAD);
@@ -323,11 +373,14 @@ function init() {
 
     if (res.outcome === 'SIX') {
       recordBallResult({ symbol: '6', runs: 6, isWicket: false, outcome: 'SIX', isBoundary: true });
+      recordShotEntry('SIX', 6, false, lastShotDistance);
+      showDeliveryPitchMap('SIX', false);
       umpireSignal = 'six';
       trailColor = CONFIG.COLORS.trailSix;
       trailComet = true;
       stadium.triggerCrowdCheer(1.0);
       audio.playCrowdCheer(1.15);
+      audio.playStadiumHorn();
       cameraCtrl.shake(0.45);
       cameraCtrl.punchFov(7.5);
       particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 85, camera.position);
@@ -342,6 +395,8 @@ function init() {
 
     if (res.outcome === 'FOUR') {
       recordBallResult({ symbol: '4', runs: 4, isWicket: false, outcome: 'FOUR', isBoundary: true });
+      recordShotEntry('FOUR', 4, false, lastShotDistance);
+      showDeliveryPitchMap('FOUR', false);
       umpireSignal = 'four';
       trailColor = CONFIG.COLORS.trailFour;
       trailComet = false;
@@ -358,10 +413,13 @@ function init() {
     if (res.outcome === 'CAUGHT') {
       if (isFree) {
         recordBallResult({ symbol: '•', runs: 0, isWicket: false, outcome: 'DOT' });
+        showDeliveryPitchMap('DOT', false);
+        audio.playGloveThwack();
         audio.playGasp();
         hud.showBanner('CAUGHT!', 'info', 'FREE HIT — NOT OUT');
         setPhase(STATES.BALL_DEAD);
       } else {
+        recordShotEntry('CAUGHT', 0, true, lastShotDistance);
         resolveWicket('CAUGHT', 'CAUGHT!', `GREAT TAKE · ${lastShotSpeedKph} KPH`);
       }
       return;
@@ -372,6 +430,8 @@ function init() {
       resolveDotBall(lastShotDistance > 0 ? `${lastShotDistance}m` : '');
     } else {
       recordBallResult({ symbol: String(runs), runs, isWicket: false, outcome: 'RUN' });
+      recordShotEntry('RUN', runs, false, lastShotDistance);
+      showDeliveryPitchMap(String(runs), false);
       stadium.triggerCrowdCheer(runs >= 2 ? 0.45 : 0.25);
       if (runs >= 2) audio.playCrowdCheer(0.4);
       const label = runs === 1 ? '1 RUN' : `${runs} RUNS`;
@@ -470,8 +530,11 @@ function init() {
       // Snap slight lead-in so bat crosses ball contact squarely right as hit-stop releases
       swingTimer = SWING_DURATION * 0.24;
       const q = result.quality;
-      const timingLabel = q === 'PERFECT' ? 'PERFECT!' : q;
+      const timingLabel = result.isEdge ? `${q} · EDGE` : (q === 'PERFECT' ? 'PERFECT!' : q);
       hud.showTiming(timingLabel, q, result.timingErrorMs);
+      if (result.isEdge) {
+        audio.playEdgeSnick();
+      }
       audio.playBatCrack(q);
       particles.emitHitSparks(result.impactPos, q);
 
@@ -503,6 +566,7 @@ function init() {
     } else {
       swingTimer = 0;
       audio.playWhoosh();
+      audio.playGloveThwack();
       hud.showTiming('MISS', 'miss', result.timingErrorMs);
       hud.updateTimingMeter(lastSwingProgress, true, currentDelivery?.label || '', meterOpts);
     }
@@ -556,6 +620,11 @@ function init() {
   }
 
   bus.on('ui:toggleCamera', () => toggleCamera());
+  bus.on('ui:toggleWagonWheel', () => {
+    audio.unlock();
+    audio.playClick();
+    hawkeye.toggleWagonWheel(shotLog);
+  });
   bus.on('ui:toggleLighting', () => cycleTimeOfDay());
   bus.on('ui:shotType', (type) => setShotType(type));
   bus.on('ui:mode', (mode) => {
@@ -623,6 +692,10 @@ function init() {
       if (state.phase !== STATES.TITLE) startMatch();
     } else if (code === 'KeyC') {
       toggleCamera();
+    } else if (code === 'KeyH') {
+      if (state.phase !== STATES.TITLE) {
+        hawkeye.toggleWagonWheel(shotLog);
+      }
     } else if (code === 'KeyL') {
       cycleTimeOfDay();
     } else if (code === 'KeyM') {
