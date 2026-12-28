@@ -555,10 +555,15 @@ export function createStadium(scene, config) {
   group.add(lowerOuterWall);
 
   // Glowing continuous mid-tier LED broadcast ribbon
-  const ledRibbon = new THREE.Mesh(
-    new THREE.CylinderGeometry(63.4, 63.4, 1.35, 72, 1, true),
-    ribbonMat
-  );
+  const ledRibbonGeo = new THREE.CylinderGeometry(63.4, 63.4, 1.35, 72, 1, true);
+  {
+    const uvAttr = ledRibbonGeo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setX(i, 1 - uvAttr.getX(i));
+    }
+    uvAttr.needsUpdate = true;
+  }
+  const ledRibbon = new THREE.Mesh(ledRibbonGeo, ribbonMat);
   ledRibbon.position.y = 9.2;
   group.add(ledRibbon);
 
