@@ -939,34 +939,35 @@ export function createCharacters(scene, config = {}) {
     let rLegX = 0.22 + shotPreCrouch * 0.9;
     let rKneeX = 0.28 + shotPreCrouch * 1.2;
 
-    // Gentle bat tap on ready idle, tilted slightly by shot choice & aimAngle
+    // Textbook right-handed batting stance: BOTH hands close together in front of right thigh pad,
+    // left shoulder & elbow pointing down the pitch toward the bowler, gentle bat tap.
     const batTap = Math.max(0, Math.sin(t * 3.4));
-    let rArmX = -0.45 + batTap * 0.12 - shotPreCrouch * 2.4;
-    let rArmZ = -0.34 - (shotType === 'loft' ? 0.16 : 0) + aimAngle * 0.14;
-    let rForeX = -0.58;
-    let lArmX = -0.62 + batTap * 0.1 - shotPreCrouch * 1.8;
-    let lArmZ = 0.26 - (shotType === 'loft' ? 0.12 : 0) + aimAngle * 0.12;
-    let lForeX = -0.68;
-    let batX = 0.55 - batTap * 0.12 + (shotType === 'loft' ? 0.18 : 0);
-    let batY = -0.25 + aimAngle * 0.28;
-    let batZ = 0.32 - (shotType === 'loft' ? 0.18 : 0) + aimAngle * 0.12;
+    let rArmX = -0.34 + batTap * 0.08 - shotPreCrouch * 1.4;
+    let rArmZ = 0.24 + (shotType === 'loft' ? 0.06 : 0) - aimAngle * 0.06; // +Z brings right (-X) arm INWARD toward body center
+    let rForeX = -0.68;
+    let lArmX = -0.52 + batTap * 0.06 - shotPreCrouch * 1.2;
+    let lArmZ = -0.34 - (shotType === 'loft' ? 0.04 : 0) - aimAngle * 0.06; // -Z brings left (+X) arm INWARD across body to meet handle
+    let lForeX = -0.62;
+    let batX = 0.42 - batTap * 0.09 + (shotType === 'loft' ? 0.14 : 0);
+    let batY = -0.18 + aimAngle * 0.22;
+    let batZ = 0.14 - (shotType === 'loft' ? 0.10 : 0) + aimAngle * 0.08;
 
     if (phase === 'RUNUP' || phase === 'BALL_FLIGHT') {
-      // Dynamic alert coil & rising backlift behind right shoulder (deeper crouch on LOFT!)
+      // Compact athletic backlift behind right hip toward slips (both hands firmly on handle!)
       const coil = phase === 'BALL_FLIGHT' ? 1.0 : Math.min(1, localRunupProgress * 1.15);
-      const loftLoad = shotType === 'loft' ? 1.0 : shotType === 'defend' ? 0.45 : 0.78;
-      hipsY = 0.76 - coil * (0.04 + loftLoad * 0.055);
-      torsoX = 0.28 + loftLoad * 0.1 * coil;
-      torsoY = -0.22 * coil * loftLoad - aimAngle * 0.24;
-      rArmX = -0.62 - coil * (0.28 + loftLoad * 0.22);
-      rArmZ = -0.50 - coil * (0.26 + loftLoad * 0.26) + aimAngle * 0.14;
-      rForeX = -0.66 - coil * 0.26;
-      lArmX = -0.66 - coil * (0.18 + loftLoad * 0.18);
-      lArmZ = 0.16 - coil * (0.30 + loftLoad * 0.22) + aimAngle * 0.12;
+      const loftLoad = shotType === 'loft' ? 1.0 : shotType === 'defend' ? 0.45 : 0.75;
+      hipsY = 0.76 - coil * (0.04 + loftLoad * 0.05);
+      torsoX = 0.28 + loftLoad * 0.08 * coil;
+      torsoY = -0.18 * coil * loftLoad - aimAngle * 0.22;
+      rArmX = -0.44 - coil * (0.20 + loftLoad * 0.16);
+      rArmZ = 0.26 - coil * (0.08 + loftLoad * 0.10) - aimAngle * 0.05;
+      rForeX = -0.78 - coil * 0.24;
+      lArmX = -0.56 - coil * (0.16 + loftLoad * 0.14);
+      lArmZ = -0.38 - coil * (0.08 + loftLoad * 0.06) - aimAngle * 0.05;
       lForeX = -0.68;
-      batX = 0.65 + coil * (0.28 + loftLoad * 0.22);
-      batY = -0.15 + aimAngle * 0.30;
-      batZ = -0.12 - coil * (0.24 + loftLoad * 0.24);
+      batX = 0.48 + coil * (0.34 + loftLoad * 0.28);
+      batY = -0.12 + aimAngle * 0.24;
+      batZ = 0.06 - coil * (0.14 + loftLoad * 0.12);
       headY = Math.PI - rootYaw - torsoY * 0.4;
     }
 
@@ -986,83 +987,83 @@ export function createCharacters(scene, config = {}) {
       rKneeX = 0.24 * Math.min(1, swingCurve * 1.15);
 
       if (shotType === 'loft') {
-        // Dramatic crouching load -> upward slicing contact (~0.50) -> towering high-elbow finish!
+        // Dramatic crouching load -> soaring high-elbow contact -> towering finish!
         hipsY = 0.68 - loadKick * 0.05 + followBlend * 0.20;
         rootYaw = batterBaseYaw - aimAngle * 0.58;
-        torsoX = THREE.MathUtils.lerp(0.42, -0.34, followBlend) + loadKick * 0.06;
-        torsoY = THREE.MathUtils.lerp(-0.68, 1.06, swingCurve) - aimAngle * 0.16;
-        torsoZ = THREE.MathUtils.lerp(0.12, -0.18, followBlend);
-        rArmX = THREE.MathUtils.lerp(-0.95, -2.68, swingCurve);
-        rArmZ = THREE.MathUtils.lerp(-1.02, 0.78, swingCurve);
-        rForeX = THREE.MathUtils.lerp(-0.88, -0.12, followBlend);
-        lArmX = THREE.MathUtils.lerp(-0.90, -2.56, swingCurve);
-        lArmZ = THREE.MathUtils.lerp(-0.38, 0.82, swingCurve);
-        lForeX = THREE.MathUtils.lerp(-0.76, -0.14, followBlend);
-        batX = THREE.MathUtils.lerp(1.12, -0.58, swingCurve);
-        batY = THREE.MathUtils.lerp(-0.18, 0.52, followBlend) + aimAngle * 0.18;
-        batZ = THREE.MathUtils.lerp(-0.62, 0.56, swingCurve);
+        torsoX = THREE.MathUtils.lerp(0.40, -0.28, followBlend) + loadKick * 0.05;
+        torsoY = THREE.MathUtils.lerp(-0.56, 0.96, swingCurve) - aimAngle * 0.16;
+        torsoZ = THREE.MathUtils.lerp(0.10, -0.14, followBlend);
+        rArmX = THREE.MathUtils.lerp(-0.72, -2.35, swingCurve);
+        rArmZ = THREE.MathUtils.lerp(0.12, 0.48, swingCurve);
+        rForeX = THREE.MathUtils.lerp(-0.92, -0.22, followBlend);
+        lArmX = THREE.MathUtils.lerp(-0.76, -2.28, swingCurve);
+        lArmZ = THREE.MathUtils.lerp(-0.44, -0.22, swingCurve);
+        lForeX = THREE.MathUtils.lerp(-0.78, -0.20, followBlend);
+        batX = THREE.MathUtils.lerp(1.05, -0.35, swingCurve);
+        batY = THREE.MathUtils.lerp(-0.14, 0.36, followBlend) + aimAngle * 0.18;
+        batZ = THREE.MathUtils.lerp(-0.24, 0.28, swingCurve);
       } else if (shotType === 'defend') {
         // Compact soft dead-bat forward block — minimal backlift, firm angled blade
         hipsY = 0.74;
         rootYaw = batterBaseYaw - aimAngle * 0.36;
-        torsoX = THREE.MathUtils.lerp(0.32, 0.46, swingCurve);
-        torsoY = THREE.MathUtils.lerp(-0.10, 0.14, swingCurve) - aimAngle * 0.14;
-        rArmX = THREE.MathUtils.lerp(-0.80, -0.68, swingCurve);
-        rArmZ = THREE.MathUtils.lerp(-0.36, 0.10, swingCurve);
-        rForeX = -0.36;
-        lArmX = THREE.MathUtils.lerp(-0.74, -0.78, swingCurve);
-        lArmZ = THREE.MathUtils.lerp(0.04, 0.32, swingCurve);
-        lForeX = -0.30;
-        batX = THREE.MathUtils.lerp(0.72, 0.92, swingCurve);
+        torsoX = THREE.MathUtils.lerp(0.32, 0.44, swingCurve);
+        torsoY = THREE.MathUtils.lerp(-0.08, 0.12, swingCurve) - aimAngle * 0.14;
+        rArmX = THREE.MathUtils.lerp(-0.58, -0.62, swingCurve);
+        rArmZ = THREE.MathUtils.lerp(0.26, 0.30, swingCurve);
+        rForeX = -0.44;
+        lArmX = THREE.MathUtils.lerp(-0.66, -0.72, swingCurve);
+        lArmZ = THREE.MathUtils.lerp(-0.34, -0.26, swingCurve);
+        lForeX = -0.38;
+        batX = THREE.MathUtils.lerp(0.56, 0.72, swingCurve);
         batY = aimAngle * 0.16;
-        batZ = THREE.MathUtils.lerp(-0.10, 0.10, swingCurve);
+        batZ = THREE.MathUtils.lerp(-0.06, 0.08, swingCurve);
       } else {
-        // Crisp textbook flat drive punch sweeping squarely through contact at ~0.50
+        // Crisp textbook flat cover/straight drive sweeping squarely through contact at ~0.50
         hipsY = 0.74 - loadKick * 0.025 + followBlend * 0.04;
         rootYaw = batterBaseYaw - aimAngle * 0.50;
-        torsoX = THREE.MathUtils.lerp(0.32, 0.08, followBlend);
-        torsoY = THREE.MathUtils.lerp(-0.44, 0.78, swingCurve) - aimAngle * 0.16;
-        rArmX = THREE.MathUtils.lerp(-0.92, -1.48, swingCurve);
-        rArmZ = THREE.MathUtils.lerp(-0.84, 0.80, swingCurve);
-        rForeX = THREE.MathUtils.lerp(-0.75, -0.22, followBlend);
-        lArmX = THREE.MathUtils.lerp(-0.85, -1.42, swingCurve);
-        lArmZ = THREE.MathUtils.lerp(-0.22, 0.84, swingCurve);
-        lForeX = THREE.MathUtils.lerp(-0.68, -0.24, followBlend);
-        batX = THREE.MathUtils.lerp(0.92, 0.22, swingCurve);
-        batY = THREE.MathUtils.lerp(-0.08, 0.24, followBlend) + aimAngle * 0.18;
-        batZ = THREE.MathUtils.lerp(-0.42, 0.40, swingCurve);
+        torsoX = THREE.MathUtils.lerp(0.30, 0.08, followBlend);
+        torsoY = THREE.MathUtils.lerp(-0.38, 0.72, swingCurve) - aimAngle * 0.16;
+        rArmX = THREE.MathUtils.lerp(-0.68, -1.42, swingCurve);
+        rArmZ = THREE.MathUtils.lerp(0.16, 0.46, swingCurve);
+        rForeX = THREE.MathUtils.lerp(-0.84, -0.28, followBlend);
+        lArmX = THREE.MathUtils.lerp(-0.74, -1.38, swingCurve);
+        lArmZ = THREE.MathUtils.lerp(-0.42, -0.22, swingCurve);
+        lForeX = THREE.MathUtils.lerp(-0.72, -0.26, followBlend);
+        batX = THREE.MathUtils.lerp(0.86, 0.22, swingCurve);
+        batY = THREE.MathUtils.lerp(-0.08, 0.22, followBlend) + aimAngle * 0.18;
+        batZ = THREE.MathUtils.lerp(-0.18, 0.24, swingCurve);
       }
 
       headY = THREE.MathUtils.clamp(Math.PI - rootYaw - torsoY * 0.38, -1.2, 1.8);
     } else if (phase === 'BALL_HIT') {
-      // Hold stylish follow-through watching the ball sail!
+      // Hold stylish balanced follow-through watching the ball sail!
       rootYaw = batterBaseYaw - aimAngle * (shotType === 'loft' ? 0.56 : 0.46);
-      hipsY = shotType === 'loft' ? 0.86 : 0.79;
-      torsoX = shotType === 'loft' ? -0.28 : 0.08;
-      torsoY = shotType === 'defend' ? 0.12 : shotType === 'loft' ? 0.92 : 0.68;
-      torsoZ = shotType === 'loft' ? -0.14 : 0.02;
-      rArmX = shotType === 'loft' ? -2.56 : shotType === 'defend' ? -0.68 : -1.44;
-      rArmZ = shotType === 'defend' ? 0.10 : 0.74;
-      rForeX = shotType === 'loft' ? -0.14 : -0.24;
-      lArmX = shotType === 'loft' ? -2.44 : shotType === 'defend' ? -0.78 : -1.38;
-      lArmZ = shotType === 'defend' ? 0.32 : 0.78;
-      batX = shotType === 'loft' ? -0.48 : shotType === 'defend' ? 0.88 : 0.18;
-      batY = shotType === 'loft' ? 0.42 : 0.16;
-      batZ = shotType === 'defend' ? 0.10 : 0.46;
+      hipsY = shotType === 'loft' ? 0.85 : 0.79;
+      torsoX = shotType === 'loft' ? -0.24 : 0.08;
+      torsoY = shotType === 'defend' ? 0.12 : shotType === 'loft' ? 0.84 : 0.64;
+      torsoZ = shotType === 'loft' ? -0.12 : 0.02;
+      rArmX = shotType === 'loft' ? -2.28 : shotType === 'defend' ? -0.62 : -1.38;
+      rArmZ = shotType === 'defend' ? 0.30 : 0.44;
+      rForeX = shotType === 'loft' ? -0.22 : -0.28;
+      lArmX = shotType === 'loft' ? -2.22 : shotType === 'defend' ? -0.72 : -1.32;
+      lArmZ = shotType === 'defend' ? -0.26 : -0.22;
+      batX = shotType === 'loft' ? -0.28 : shotType === 'defend' ? 0.70 : 0.20;
+      batY = shotType === 'loft' ? 0.30 : 0.16;
+      batZ = shotType === 'defend' ? 0.08 : 0.26;
       headY = Math.PI - rootYaw - torsoY * 0.35;
     } else if (isHitCelebrate) {
       // Celebratory raised bat salute on FOUR/SIX!
       const fistPump = Math.sin(t * 9.5) * 0.08;
       rootYaw = Math.PI; // turn playfully toward camera/crowd!
       hipsY = 0.84 + Math.abs(Math.sin(t * 6)) * 0.04;
-      torsoX = -0.12;
+      torsoX = -0.10;
       torsoY = 0;
-      rArmX = -2.65 + fistPump;
-      rArmZ = -0.35;
-      rForeX = -0.25;
-      lArmX = -2.15 - fistPump;
-      lArmZ = 0.45;
-      lForeX = -0.3;
+      rArmX = -2.45 + fistPump;
+      rArmZ = 0.18;
+      rForeX = -0.35;
+      lArmX = -2.20 - fistPump;
+      lArmZ = -0.32;
+      lForeX = -0.45;
       batX = 0.12;
       batZ = 0.05;
       headX = -0.18;
@@ -1070,17 +1071,17 @@ export function createCharacters(scene, config = {}) {
     } else if (isOut) {
       // Classic slumped disappointed batter look
       hipsY = 0.78;
-      torsoX = 0.42;
+      torsoX = 0.40;
       torsoY = 0.0;
-      headX = 0.38;
-      rArmX = -0.15;
-      rArmZ = -0.18;
-      rForeX = -0.35;
-      lArmX = -0.18;
-      lArmZ = 0.18;
-      lForeX = -0.35;
-      batX = 0.2;
-      batZ = 0.08;
+      headX = 0.36;
+      rArmX = -0.18;
+      rArmZ = 0.22;
+      rForeX = -0.42;
+      lArmX = -0.22;
+      lArmZ = -0.26;
+      lForeX = -0.40;
+      batX = 0.22;
+      batZ = 0.06;
     }
 
     const rate = swingP > 0 && swingP < 1 ? 26 : 12;
@@ -1107,6 +1108,56 @@ export function createCharacters(scene, config = {}) {
     batPivot.rotation.x = damp(batPivot.rotation.x, batX, rate, dt);
     batPivot.rotation.y = damp(batPivot.rotation.y, batY, rate, dt);
     batPivot.rotation.z = damp(batPivot.rotation.z, batZ, rate, dt);
+
+    // --- Two-Handed Exact 2-Bone Analytical IK (welds top left glove onto upper bat handle to ~0.00m) ---
+    if (!isHitCelebrate && !isOut) {
+      batterRig.root.updateMatrixWorld(true);
+      const gripTarget = new THREE.Vector3(0, 0.075, 0); // top of rubber handle above right glove
+      batPivot.localToWorld(gripTarget);
+      batterRig.torso.worldToLocal(gripTarget);
+
+      const sx = batterRig.leftArm.position.x;
+      const sy = batterRig.leftArm.position.y;
+      const sz = batterRig.leftArm.position.z;
+      const toTarget = new THREE.Vector3(gripTarget.x - sx, gripTarget.y - sy, gripTarget.z - sz);
+      const rawDist = toTarget.length();
+
+      const L1 = 0.21;
+      const L2 = 0.265;
+      if (rawDist > 0.05) {
+        const d = THREE.MathUtils.clamp(rawDist, Math.abs(L1 - L2) + 0.02, L1 + L2 - 0.004);
+        const dir = toTarget.multiplyScalar(1 / rawDist);
+
+        // Elbow flexion angle (Law of Cosines)
+        const cosElbow = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
+        const elbowFlex = Math.PI - Math.acos(cosElbow);
+
+        // Upper-arm offset angle from target ray (Law of Cosines)
+        const cosAlpha = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+        const alpha = Math.acos(cosAlpha);
+
+        // Pole vector keeps elbow angled outward-forward naturally (pointing toward bowler!)
+        const pole = new THREE.Vector3(0.48, -0.10, 0.87).normalize();
+        const bendOut = pole.clone().addScaledVector(dir, -pole.dot(dir));
+        if (bendOut.lengthSq() < 1e-5) bendOut.set(1, 0, 0);
+        bendOut.normalize();
+
+        // Exact unit vector for upper arm (local -Y)
+        const upperDir = dir.clone()
+          .multiplyScalar(Math.cos(alpha))
+          .addScaledVector(bendOut, Math.sin(alpha))
+          .normalize();
+
+        // Build exact right-handed basis so negative forearm X-rotation bends straight back to gripTarget
+        const yAxis = upperDir.clone().negate();
+        const zAxis = bendOut.clone().negate().addScaledVector(upperDir, bendOut.dot(upperDir)).normalize();
+        const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+        const basisMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+
+        batterRig.leftArm.quaternion.setFromRotationMatrix(basisMat);
+        batterRig.leftForearm.rotation.set(-elbowFlex, 0, 0);
+      }
+    }
   }
 
   function updateBowler(dt, t, ctx) {
