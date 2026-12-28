@@ -258,6 +258,51 @@ const HAWKEYE_CSS = `
   color: rgba(255, 255, 255, 0.56);
 }
 
+.ss-he-wheel-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ss-he-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ss-he-mode-toggle.is-hidden {
+  display: none;
+}
+
+.ss-he-mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.64);
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ss-he-mode-btn:hover {
+  color: #ffffff;
+}
+
+.ss-he-mode-btn.is-active {
+  background: #ffc83d;
+  color: #081122;
+}
+
 .ss-he-wheel-close {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -536,13 +581,40 @@ export function createHawkEye(rootEl) {
 
   wheelTitleWrap.append(wheelTitle, wheelSub);
 
+  const wheelControls = document.createElement('div');
+  wheelControls.className = 'ss-he-wheel-controls';
+
+  const modeToggleEl = document.createElement('div');
+  modeToggleEl.className = 'ss-he-mode-toggle is-hidden';
+  modeToggleEl.setAttribute('role', 'tablist');
+  modeToggleEl.setAttribute('aria-label', 'Wagon Wheel dataset');
+
+  const matchModeBtn = document.createElement('button');
+  matchModeBtn.type = 'button';
+  matchModeBtn.className = 'ss-he-mode-btn is-active';
+  matchModeBtn.dataset.wheelMode = 'match';
+  matchModeBtn.setAttribute('role', 'tab');
+  matchModeBtn.setAttribute('aria-selected', 'true');
+  matchModeBtn.textContent = 'MATCH';
+
+  const careerModeBtn = document.createElement('button');
+  careerModeBtn.type = 'button';
+  careerModeBtn.className = 'ss-he-mode-btn';
+  careerModeBtn.dataset.wheelMode = 'career';
+  careerModeBtn.setAttribute('role', 'tab');
+  careerModeBtn.setAttribute('aria-selected', 'false');
+  careerModeBtn.textContent = 'CAREER';
+
+  modeToggleEl.append(matchModeBtn, careerModeBtn);
+
   const wheelCloseBtn = document.createElement('button');
   wheelCloseBtn.type = 'button';
   wheelCloseBtn.className = 'ss-he-wheel-close';
   wheelCloseBtn.setAttribute('aria-label', 'Close Wagon Wheel');
   wheelCloseBtn.textContent = '×';
 
-  wheelHead.append(wheelTitleWrap, wheelCloseBtn);
+  wheelControls.append(modeToggleEl, wheelCloseBtn);
+  wheelHead.append(wheelTitleWrap, wheelControls);
 
   const wheelCanvasWrap = document.createElement('div');
   wheelCanvasWrap.className = 'ss-he-wheel-canvas-wrap';
@@ -591,6 +663,43 @@ export function createHawkEye(rootEl) {
 
   let hideTimer = null;
   let wheelVisible = false;
+  let wheelMode = 'match';
+  let currentMatchShots = [];
+  let careerShots = [];
+
+  function syncModeToggle() {
+    const hasCareer = careerShots.length > 0;
+    modeToggleEl.classList.toggle('is-hidden', !hasCareer);
+    careerModeBtn.disabled = !hasCareer;
+    if (!hasCareer && wheelMode === 'career') {
+      wheelMode = 'match';
+    }
+    const isCareer = wheelMode === 'career';
+    matchModeBtn.classList.toggle('is-active', !isCareer);
+    matchModeBtn.setAttribute('aria-selected', String(!isCareer));
+    careerModeBtn.classList.toggle('is-active', isCareer);
+    careerModeBtn.setAttribute('aria-selected', String(isCareer));
+    wheelSub.textContent = isCareer ? 'Lifetime 360° Shot Map' : '360° Shot Distribution';
+  }
+
+  function renderActiveWheel() {
+    syncModeToggle();
+    const activeShots = wheelMode === 'career' ? careerShots : currentMatchShots;
+    updateSummaryPills(activeShots);
+    drawWagonWheel(activeShots);
+  }
+
+  matchModeBtn.addEventListener('click', () => {
+    if (wheelMode === 'match') return;
+    wheelMode = 'match';
+    renderActiveWheel();
+  });
+
+  careerModeBtn.addEventListener('click', () => {
+    if (wheelMode === 'career' || careerShots.length === 0) return;
+    wheelMode = 'career';
+    renderActiveWheel();
+  });
 
   // Close interactions for Wagon Wheel
   wheelCloseBtn.addEventListener('click', () => hideWagonWheel());
@@ -1086,11 +1195,19 @@ export function createHawkEye(rootEl) {
     pitchCard.classList.remove('is-visible');
   }
 
+  function setCareerShots(shots = []) {
+    careerShots = Array.isArray(shots) ? shots.slice() : [];
+    syncModeToggle();
+    if (wheelVisible && wheelMode === 'career') {
+      renderActiveWheel();
+    }
+  }
+
   function showWagonWheel(shots = []) {
+    currentMatchShots = Array.isArray(shots) ? shots.slice() : [];
     wheelVisible = true;
-    updateSummaryPills(shots);
     wheelBackdrop.classList.add('is-visible');
-    drawWagonWheel(shots);
+    renderActiveWheel();
   }
 
   function hideWagonWheel() {
@@ -1110,6 +1227,9 @@ export function createHawkEye(rootEl) {
   function reset() {
     hidePitchMap();
     hideWagonWheel();
+    currentMatchShots = [];
+    wheelMode = 'match';
+    syncModeToggle();
     updateSummaryPills([]);
   }
 
@@ -1119,6 +1239,7 @@ export function createHawkEye(rootEl) {
     showWagonWheel,
     hideWagonWheel,
     toggleWagonWheel,
+    setCareerShots,
     reset,
   };
 }

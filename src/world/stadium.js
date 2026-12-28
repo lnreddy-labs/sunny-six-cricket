@@ -14,6 +14,7 @@ import {
   createCrowdTierTexture,
   createRibbonLEDTexture,
   createCameraFlashTexture,
+  createPitchScuffTexture,
 } from './textures.js';
 
 /**
@@ -895,16 +896,176 @@ export function createStadium(scene, config) {
   });
 
   // ---------------------------------------------------------------------------
-  // 10b. 3D Instanced grass blades along the pitch border & crease for close-up depth
+  // 9b. Volumetric Floodlight Beams (additive GLSL light shafts angled to pitch)
   // ---------------------------------------------------------------------------
-  const grassCount = 1600;
+  const floodBeamMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    fog: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xfff0cc) },
+      uOpacity: { value: 0.05 }, // subtle golden-hour haze default
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        if (uOpacity < 0.002) discard;
+        vec3 n = normalize(vNormalView);
+        vec3 v = normalize(vViewPos);
+        // Soft Fresnel edge falloff to eliminate hard cone silhouettes
+        float fresnel = pow(abs(dot(n, v)), 2.2);
+        // Bright near lamp bank (vUv.y ~ 1), smooth rim taper, fading cleanly to 0 near ground (vUv.y ~ 0)
+        float lampTaper = smoothstep(1.0, 0.90, vUv.y);
+        float axialFade = pow(clamp(vUv.y, 0.0, 1.0), 1.35) * lampTaper;
+        float alpha = fresnel * axialFade * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const floodBeamUp = new THREE.Vector3(0, 1, 0);
+  const floodBeamTarget = new THREE.Vector3(0, 0.5, 0);
+  const floodBeams = towerAngles.map((a) => {
+    const start = new THREE.Vector3(
+      Math.cos(a) * (towerR - 4.8),
+      34.2,
+      Math.sin(a) * (towerR - 4.8)
+    );
+    const dir = start.clone().sub(floodBeamTarget);
+    const len = dir.length();
+    dir.normalize();
+    const beamGeo = new THREE.CylinderGeometry(3.6, 19.5, len, 28, 1, true);
+    const beamMesh = new THREE.Mesh(beamGeo, floodBeamMat);
+    beamMesh.position.copy(start).add(floodBeamTarget).multiplyScalar(0.5);
+    beamMesh.quaternion.setFromUnitVectors(floodBeamUp, dir);
+    beamMesh.name = 'floodlightBeam';
+    beamMesh.visible = true;
+    group.add(beamMesh);
+    return beamMesh;
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10a. Dynamic pooled pitch wear / bounce scuff decals (max 48 marks)
+  // ---------------------------------------------------------------------------
+  const MAX_PITCH_WEAR = 48;
+  const pitchScuffTex = createPitchScuffTexture();
+  const wearMatDefault = new THREE.MeshBasicMaterial({
+    map: pitchScuffTex,
+    color: 0x755532,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const wearMatSpin = new THREE.MeshBasicMaterial({
+    map: pitchScuffTex,
+    color: 0x9e7d52,
+    transparent: true,
+    opacity: 0.50,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const wearMatFast = new THREE.MeshBasicMaterial({
+    map: pitchScuffTex,
+    color: 0x5c4024,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const wearGeo = new THREE.PlaneGeometry(1, 1);
+  wearGeo.rotateX(-Math.PI / 2);
+
+  const pitchWearGroup = new THREE.Group();
+  pitchWearGroup.name = 'pitchWearDecals';
+  const wearPool = [];
+  for (let i = 0; i < MAX_PITCH_WEAR; i++) {
+    const m = new THREE.Mesh(wearGeo, wearMatDefault);
+    m.visible = false;
+    m.renderOrder = 1;
+    pitchWearGroup.add(m);
+    wearPool.push(m);
+  }
+  group.add(pitchWearGroup);
+  let wearCursor = 0;
+
+  function addPitchWear(x, z, type = 'FAST') {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const clampedX = Math.max(-PITCH.width * 0.48, Math.min(PITCH.width * 0.48, x));
+    const clampedZ = Math.max(-PITCH.length * 0.48, Math.min(PITCH.length * 0.48, z));
+    const t = String(type || '').toUpperCase();
+    const m = wearPool[wearCursor];
+    wearCursor = (wearCursor + 1) % MAX_PITCH_WEAR;
+
+    if (t.includes('SPIN') || t.includes('GOOGLY') || t.includes('DOOSRA')) {
+      m.material = wearMatSpin;
+      m.scale.set(0.36 + rng() * 0.14, 1, 0.42 + rng() * 0.14);
+    } else if (t.includes('BOUNCER') || t.includes('FAST') || t.includes('PACE') || t.includes('SEAM') || t.includes('YORKER')) {
+      m.material = wearMatFast;
+      m.scale.set(0.20 + rng() * 0.08, 1, 0.56 + rng() * 0.22);
+    } else {
+      m.material = wearMatDefault;
+      m.scale.set(0.26 + rng() * 0.09, 1, 0.44 + rng() * 0.14);
+    }
+    m.position.set(clampedX, 0.009, clampedZ);
+    m.rotation.set(0, (rng() - 0.5) * 0.32, 0);
+    m.visible = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10b. 3,200 lush 3D Instanced grass blades with GPU wind sway (zero CPU writes)
+  // ---------------------------------------------------------------------------
+  const grassCount = 3200;
   const bladeGeo = new THREE.ConeGeometry(0.018, 0.14, 3);
   bladeGeo.translate(0, 0.07, 0);
+  const grassTimeUniform = { value: 0.0 };
   const bladeMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.88,
     metalness: 0.0,
   });
+  bladeMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = grassTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float gPhase = instanceMatrix[3].x * 1.35 + instanceMatrix[3].z * 0.92;
+        #else
+          float gPhase = 0.0;
+        #endif
+        float gHeight = max(0.0, position.y) / 0.14;
+        float gSway = gHeight * gHeight;
+        transformed.x += (sin(uTime * 1.9 + gPhase) * 0.024 + sin(uTime * 3.1 + gPhase * 1.7) * 0.008) * gSway;
+        transformed.z += cos(uTime * 1.45 + gPhase * 1.1) * 0.012 * gSway;`
+      );
+  };
   const grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
   grassMesh.receiveShadow = true;
   const grassColors = [
@@ -914,23 +1075,21 @@ export function createStadium(scene, config) {
     new THREE.Color(0x245221),
     new THREE.Color(0x5b8c3b),
   ];
-  const grassData = [];
   for (let i = 0; i < grassCount; i++) {
     const side = i % 2 === 0 ? 1 : -1;
     let gx, gz;
-    if (i < 1300) {
+    if (i < 2550) {
       // Dense border right along both edges of the pitch strip
-      gx = side * (PITCH.width * 0.5 + 0.01 + rng() * 1.15);
-      gz = (rng() - 0.5) * (PITCH.length + 1.8);
+      gx = side * (PITCH.width * 0.5 + 0.01 + rng() * 1.35);
+      gz = (rng() - 0.5) * (PITCH.length + 2.2);
     } else {
-      // Scattered tufts around behind bowler & batter creases
-      gx = (rng() - 0.5) * (PITCH.width + 2.8);
-      gz = side * (PITCH.length * 0.5 + 0.05 + rng() * 1.4);
+      // Lush tufts around behind bowler & batter crease aprons
+      gx = (rng() - 0.5) * (PITCH.width + 3.4);
+      gz = side * (PITCH.length * 0.5 + 0.04 + rng() * 1.85);
     }
-    const gScale = 0.65 + rng() * 0.85;
+    const gScale = 0.65 + rng() * 0.90;
     const gRotY = rng() * Math.PI * 2;
-    const gTilt = (rng() - 0.5) * 0.32;
-    grassData.push({ x: gx, z: gz, scale: gScale, rotY: gRotY, tilt: gTilt, phase: rng() * Math.PI * 2 });
+    const gTilt = (rng() - 0.5) * 0.34;
     dummy.position.set(gx, 0, gz);
     dummy.rotation.set(gTilt, gRotY, 0);
     dummy.scale.set(1, gScale, 1);
@@ -1040,6 +1199,7 @@ export function createStadium(scene, config) {
       moteColor: 0xffe8b8,
       moteOpacity: 0.42,
       flashActivity: 0.34,
+      beamOpacity: 0.05,
       exposure: 0.94,
     },
     day: {
@@ -1064,6 +1224,7 @@ export function createStadium(scene, config) {
       moteColor: 0xffffff,
       moteOpacity: 0.20,
       flashActivity: 0.20,
+      beamOpacity: 0.0,
       exposure: 0.92,
     },
     night: {
@@ -1088,6 +1249,7 @@ export function createStadium(scene, config) {
       moteColor: 0xfff3d4,
       moteOpacity: 0.34,
       flashActivity: 0.95,
+      beamOpacity: 0.22,
       exposure: 1.05,
     },
   };
@@ -1125,6 +1287,11 @@ export function createStadium(scene, config) {
     });
     floodLights.forEach((fl) => {
       fl.intensity = p.floodLightIntensity;
+    });
+    floodBeamMat.uniforms.uOpacity.value = p.beamOpacity;
+    const showBeams = p.beamOpacity > 0.002;
+    floodBeams.forEach((b) => {
+      b.visible = showBeams;
     });
     starMat.opacity = p.starOpacity;
     moteMat.color.setHex(p.moteColor);
@@ -1171,17 +1338,8 @@ export function createStadium(scene, config) {
       skyMat.uniforms.uTime.value = elapsed;
     }
 
-    // Gentle breeze sway on foreground 3D grass blades
-    for (let i = 0; i < grassCount; i += 2) {
-      const g = grassData[i];
-      const sway = g.tilt + Math.sin(elapsed * 1.9 + g.phase) * 0.08;
-      dummy.position.set(g.x, 0, g.z);
-      dummy.rotation.set(sway, g.rotY, Math.cos(elapsed * 1.4 + g.phase) * 0.04);
-      dummy.scale.set(1, g.scale, 1);
-      dummy.updateMatrix();
-      grassMesh.setMatrixAt(i, dummy.matrix);
-    }
-    grassMesh.instanceMatrix.needsUpdate = true;
+    // GPU wind sway on 3,200 instanced grass blades (zero CPU instance writes)
+    grassTimeUniform.value = elapsed;
 
     // Gentle drift of sunlit dust motes across pitch
     motePoints.rotation.y = elapsed * 0.015;
@@ -1286,6 +1444,10 @@ export function createStadium(scene, config) {
     cheerWaveMat.uniforms.uStrength.value = 0;
     lowerWaveMesh.visible = false;
     upperWaveMesh.visible = false;
+    for (let i = 0; i < wearPool.length; i++) {
+      wearPool[i].visible = false;
+    }
+    wearCursor = 0;
     lastScoreboardSignature = '';
     scoreboard.draw(null);
   }
@@ -1295,6 +1457,7 @@ export function createStadium(scene, config) {
     update,
     triggerCrowdCheer,
     updateScoreboard,
+    addPitchWear,
     setTimeOfDay,
     getTimeOfDay: () => currentTimeOfDay,
     reset,

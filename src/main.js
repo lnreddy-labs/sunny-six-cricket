@@ -19,6 +19,12 @@ import { createParticleSystem } from './fx/particles.js';
 import { createAudioEngine } from './fx/audio.js';
 import { createHUD } from './ui/hud.js';
 import { createHawkEye } from './ui/hawkeye.js';
+import {
+  loadCareerStats,
+  recordMatchStats,
+  loadCareerShots,
+  saveCareerShots,
+} from './core/storage.js';
 
 const { STATES, TIMING } = CONFIG;
 
@@ -35,7 +41,7 @@ function init() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -92,6 +98,9 @@ function init() {
   const audio = createAudioEngine();
   const hud = createHUD(hudRoot, bus, CONFIG);
   const hawkeye = createHawkEye(hudRoot);
+  loadCareerStats();
+  const initialCareerShots = loadCareerShots();
+  hawkeye.setCareerShots(initialCareerShots);
 
   cameraCtrl.setMode(state.cameraMode);
   stadium.updateScoreboard(state);
@@ -194,6 +203,7 @@ function init() {
     }
     stumps.reset();
     fielding.reset();
+    cameraCtrl.setReplayMode(null);
     if (aimHistory.length >= 2) {
       const avgAimAngle = aimHistory.reduce((sum, a) => sum + a, 0) / aimHistory.length;
       fielding.shiftFieldForTendency(avgAimAngle);
@@ -228,6 +238,7 @@ function init() {
     shotLog = [];
     aimHistory = [];
     hawkeye.reset();
+    cameraCtrl.setReplayMode(null);
     particles.reset();
     stumps.reset();
     bowling.reset();
@@ -247,6 +258,7 @@ function init() {
     shotLog = [];
     aimHistory = [];
     hawkeye.reset();
+    cameraCtrl.setReplayMode(null);
     particles.reset();
     stumps.reset();
     bowling.reset();
@@ -336,6 +348,9 @@ function init() {
     slowMoTimer = 1.15;
     slowMoTarget = 0.32;
     audio.playGasp();
+    if (outcome === 'BOWLED') {
+      cameraCtrl.setReplayMode('stump');
+    }
     cameraCtrl.shake(0.55);
     hud.showBanner(label, 'wicket', subtext);
     setPhase(STATES.WICKET);
@@ -381,6 +396,7 @@ function init() {
       stadium.triggerCrowdCheer(1.0);
       audio.playCrowdCheer(1.15);
       audio.playStadiumHorn();
+      cameraCtrl.setReplayMode('bowler');
       cameraCtrl.shake(0.45);
       cameraCtrl.punchFov(7.5);
       particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 85, camera.position);
@@ -454,6 +470,21 @@ function init() {
         setPhase(STATES.MATCH_OVER);
         clearBallVisuals();
         bowling.reset();
+        const strikeRate = state.ballsBowled > 0 ? (state.score / state.ballsBowled) * 100 : 0;
+        const longestSix = shotLog.reduce(
+          (maxDist, s) => (s.outcome === 'SIX' && s.distance > maxDist ? s.distance : maxDist),
+          0
+        );
+        recordMatchStats({
+          score: state.score,
+          fours: state.stats.fours || 0,
+          sixes: state.stats.sixes || 0,
+          won: targetMet,
+          longestSix,
+          strikeRate,
+        });
+        const updatedCareerShots = saveCareerShots(shotLog);
+        hawkeye.setCareerShots(updatedCareerShots);
         stadium.updateScoreboard(state);
         hud.render(state, { delivery: null });
         hud.showMatchOver(state);
@@ -833,6 +864,7 @@ function init() {
         if (stepRes.bouncedNow && stepRes.bouncePos) {
           audio.playBounce();
           particles.emitDust(stepRes.bouncePos, 11);
+          stadium.addPitchWear(stepRes.bouncePos.x, stepRes.bouncePos.z, currentDelivery?.type || 'FAST');
         }
 
         particles.updateTrail(ballSystem.state.pos, true, currentDelivery?.color || CONFIG.COLORS.trailDefault);

@@ -46,6 +46,7 @@ export function createCameraController(camera, config = {}) {
 
   const baseFov = camera && typeof camera.fov === 'number' ? camera.fov : 48;
   let mode = 'broadcast';
+  let replayMode = null;
   let initialized = false;
   let lastPhase = null;
   let hitElapsed = 0;
@@ -81,6 +82,14 @@ export function createCameraController(camera, config = {}) {
   function setMode(nextMode) {
     if (nextMode === 'broadcast' || nextMode === 'close') {
       mode = nextMode;
+    }
+  }
+
+  function setReplayMode(nextMode) {
+    if (nextMode === 'stump' || nextMode === 'bowler') {
+      replayMode = nextMode;
+    } else {
+      replayMode = null;
     }
   }
 
@@ -261,7 +270,33 @@ export function createCameraController(camera, config = {}) {
     let lookOmega = 8.0;
     dynamicFovTarget = 0;
 
-    if (phase === states.TITLE) {
+    if (replayMode === 'stump') {
+      // Dramatic low stump-cam behind batter's stumps looking down the pitch & shattered bails
+      _desiredPos.set(0.45, 0.72, batterStumpZ + 1.15);
+      _desiredLook.set(
+        hasBall ? clamp(_ballPos.x * 0.18, -1.6, 1.6) : 0,
+        hasBall ? clamp(_ballPos.y * 0.25 + 0.42, 0.42, 2.2) : 0.55,
+        batterStumpZ - 3.2
+      );
+      posOmega = 9.0;
+      lookOmega = 11.0;
+      dynamicFovTarget = 4.5;
+    } else if (replayMode === 'bowler') {
+      // Dramatic bowler's-end angle watching follow-through & soaring ball across the stadium
+      _desiredPos.set(-1.8, 2.3, -13.5);
+      if (hasBall) {
+        _desiredLook.set(
+          clamp(_ballPos.x * 0.9, -boundaryRadius, boundaryRadius),
+          clamp(_ballPos.y * 0.8 + 0.65, 0.7, 24),
+          clamp(_ballPos.z * 0.9, -boundaryRadius, boundaryRadius)
+        );
+      } else {
+        _desiredLook.set(0, 1.1, batterStumpZ * 0.45);
+      }
+      posOmega = 7.0;
+      lookOmega = 9.5;
+      dynamicFovTarget = 3.0;
+    } else if (phase === states.TITLE) {
       // Graceful low panoramic orbit around the sunlit stadium, pitch, and characters
       const angle = elapsed * 0.12 + 0.55;
       const radius = 38.5 + Math.sin(elapsed * 0.18) * 3.5;
@@ -390,6 +425,7 @@ export function createCameraController(camera, config = {}) {
 
   return {
     setMode,
+    setReplayMode,
     shake,
     punchFov,
     update,

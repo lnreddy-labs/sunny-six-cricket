@@ -1192,6 +1192,61 @@ export function createCameraFlashTexture() {
 }
 
 /**
+ * Organic dusty clay scuff / seam mark texture for dynamic pitch bounce wear.
+ */
+export function createPitchScuffTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rng = createRng(6263);
+  const c = size / 2;
+
+  // Soft elongated clay depression base
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.scale(0.68, 1.0);
+  const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, c * 0.88);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.82)');
+  grad.addColorStop(0.35, 'rgba(235, 220, 198, 0.52)');
+  grad.addColorStop(0.72, 'rgba(210, 192, 166, 0.16)');
+  grad.addColorStop(1.0, 'rgba(210, 192, 166, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, c * 0.88, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle seam scratch striations
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2.0;
+  for (let i = 0; i < 4; i++) {
+    const sx = c + (rng() - 0.5) * 20;
+    const sy = c - 32 + rng() * 14;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (rng() - 0.5) * 8, sy + 36 + rng() * 20);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Fine dusty grit speckles around scuff perimeter
+  for (let i = 0; i < 90; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = rng() * c * 0.78;
+    const x = c + Math.cos(a) * r * 0.72;
+    const y = c + Math.sin(a) * r;
+    const s = 1.2 + rng() * 2.4;
+    ctx.fillStyle = `rgba(255, 250, 240, ${0.15 + rng() * 0.35})`;
+    ctx.fillRect(x, y, s, s);
+  }
+
+  return finalizeTexture(canvas);
+}
+
+/**
  * Dense photorealistic stadium crowd texture simulating thousands of seated spectators
  * across stepped concrete rows with realistic aisles, railings, and team color mix.
  */

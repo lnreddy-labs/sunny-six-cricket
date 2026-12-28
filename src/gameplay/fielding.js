@@ -53,9 +53,9 @@ export function createFieldingController(config, fielders = [], keeper = null) {
       pos.x += dx * inv;
       pos.z += dz * inv;
 
-      // Clamp softly inside boundary rope
+      // Clamp softly inside boundary cushion so diving fielders don't clip the rope
       const radial = Math.hypot(pos.x, pos.z);
-      const maxFielderR = boundaryRadius - 1.1;
+      const maxFielderR = boundaryRadius - 1.35;
       if (radial > maxFielderR) {
         const s = maxFielderR / radial;
         pos.x *= s;
@@ -177,12 +177,20 @@ export function createFieldingController(config, fielders = [], keeper = null) {
       if (r === 0) {
         // Primary chaser sprints toward intercept point (or directly to ball if slow/close)
         f.chasing = true;
+        const nearCushion = currDist >= boundaryRadius - 10.5 && ranked[0].dist <= 2.8 && ranked[0].dist > 1.05;
+        if (nearCushion && ballSpeed < 22 && ballState.pos.y <= 1.65) {
+          f.diveTimer = Math.max(f.diveTimer || 0, 0.28);
+        } else if (f.diveTimer > 0) {
+          f.diveTimer = Math.max(0, f.diveTimer - dt);
+        }
+        const lungeBoost = f.diveTimer > 0 ? 1.14 : 1.0;
         const chaseX = ballSpeed < 9 || ranked[0].dist < 6 ? ballState.pos.x : _target.x;
         const chaseZ = ballSpeed < 9 || ranked[0].dist < 6 ? ballState.pos.z : _target.z;
-        moveFielderToward(f, chaseX, chaseZ, sprintSpeed, dt);
+        moveFielderToward(f, chaseX, chaseZ, sprintSpeed * lungeBoost, dt);
       } else if (r === 1 && currDist > 12) {
         // Backup fielder angles slightly deeper toward the ball's path
         f.chasing = true;
+        if (f.diveTimer > 0) f.diveTimer = Math.max(0, f.diveTimer - dt);
         moveFielderToward(
           f,
           ballState.pos.x * 0.92 + _target.x * 0.12,
@@ -192,6 +200,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
         );
       } else {
         f.chasing = false;
+        if (f.diveTimer > 0) f.diveTimer = Math.max(0, f.diveTimer - dt);
       }
     }
 
