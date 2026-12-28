@@ -401,6 +401,8 @@ function init() {
       cameraCtrl.punchFov(7.5);
       particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 85, camera.position);
       particles.emitConfetti(new THREE.Vector3(0, 6.2, -10), 45, camera.position);
+      particles.emitHitSparks(new THREE.Vector3(-12, 9.5, -24), 'PERFECT');
+      particles.emitHitSparks(new THREE.Vector3(12, 9.5, -24), 'PERFECT');
       const sub = peakHeight > 0
         ? `${lastShotDistance}M · ${peakHeight}M HIGH · ${lastShotSpeedKph} KPH`
         : `${lastShotDistance}M · ${lastShotSpeedKph} KPH`;
@@ -670,13 +672,26 @@ function init() {
     stadium.updateScoreboard(state);
     hud.render(state, { delivery: currentDelivery });
   });
+  const DIFF_ORDER = ['rookie', 'chill', 'pro', 'legend'];
+  function cycleDifficulty() {
+    audio.unlock();
+    audio.playClick();
+    const cur = DIFF_ORDER.indexOf(state.difficulty);
+    const next = DIFF_ORDER[(cur + 1) % DIFF_ORDER.length];
+    state.difficulty = next;
+    const cfg = CONFIG.DIFFICULTY[next];
+    hud.showBanner(`${cfg.label.toUpperCase()} MODE`, 'info', cfg.tagline || 'DIFFICULTY [K]');
+    hud.render(state, buildHudExtra());
+  }
+
   bus.on('ui:difficulty', (diff) => {
     if (!CONFIG.DIFFICULTY[diff]) return;
     audio.unlock();
     audio.playClick();
     state.difficulty = diff;
-    hud.render(state, { delivery: currentDelivery });
+    hud.render(state, buildHudExtra());
   });
+  bus.on('ui:cycleDifficulty', () => cycleDifficulty());
 
   // --- Keyboard Controls ---
   window.addEventListener('keydown', (e) => {
@@ -729,6 +744,8 @@ function init() {
       }
     } else if (code === 'KeyL') {
       cycleTimeOfDay();
+    } else if (code === 'KeyK') {
+      cycleDifficulty();
     } else if (code === 'KeyM') {
       toggleMute();
     }

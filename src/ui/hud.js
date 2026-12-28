@@ -232,10 +232,14 @@ export function createHUD(rootEl, bus, config) {
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="free">Free Hit</button>
           </div>
           <div class="ss-pill-group" role="group" aria-label="Difficulty">
+            <button type="button" class="ss-btn ss-pill is-diff" data-diff="rookie">Rookie</button>
             <button type="button" class="ss-btn ss-pill is-diff" data-diff="chill">Chill</button>
             <button type="button" class="ss-btn ss-pill is-diff" data-diff="pro">Pro</button>
+            <button type="button" class="ss-btn ss-pill is-diff" data-diff="legend">Legend</button>
           </div>
         </div>
+
+        <div class="ss-diff-tagline" data-role="diff-tagline">Smooth pace · Balanced swing</div>
 
         <button type="button" class="ss-btn ss-play-btn" data-role="play-btn">
           ${SVG.play}
@@ -276,7 +280,10 @@ export function createHUD(rootEl, bus, config) {
               </div>
             </div>
           </div>
-          <div class="ss-target-pill ss-tabular" data-role="target-pill">NEED 28 OFF 12</div>
+          <div class="ss-target-row" style="display:flex;align-items:center;gap:6px;">
+            <div class="ss-target-pill ss-tabular" data-role="target-pill">NEED 28 OFF 12</div>
+            <button type="button" class="ss-diff-chip" data-role="diff-chip" title="Cycle Difficulty [K]" aria-label="Cycle Difficulty">CHILL</button>
+          </div>
           <div class="ss-over-row" data-role="over-row" aria-label="Current over"></div>
         </div>
 
@@ -442,6 +449,8 @@ export function createHUD(rootEl, bus, config) {
     playBtn: q('[data-role="play-btn"]'),
     modeBtns: Array.from(rootEl.querySelectorAll('.ss-pill.is-mode')),
     diffBtns: Array.from(rootEl.querySelectorAll('.ss-pill.is-diff')),
+    diffTagline: q('[data-role="diff-tagline"]'),
+    diffChip: q('[data-role="diff-chip"]'),
 
     score: q('[data-role="score"]'),
     overs: q('[data-role="overs"]'),
@@ -522,6 +531,9 @@ export function createHUD(rootEl, bus, config) {
   el.diffBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:difficulty', btn.dataset.diff));
   });
+  if (el.diffChip) {
+    el.diffChip.addEventListener('click', stopAndEmit(bus, 'ui:cycleDifficulty'));
+  }
 
   el.shotBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:shotType', btn.dataset.shot));
@@ -792,6 +804,16 @@ export function createHUD(rootEl, bus, config) {
     el.diffBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.diff === difficulty);
     });
+    const diffCfg = config?.DIFFICULTY?.[difficulty];
+    if (el.diffTagline && diffCfg) {
+      el.diffTagline.textContent = diffCfg.tagline || diffCfg.label || difficulty;
+      el.diffTagline.style.borderColor = `${diffCfg.color || '#38bdf8'}66`;
+    }
+    if (el.diffChip && diffCfg) {
+      el.diffChip.textContent = (diffCfg.label || difficulty).toUpperCase();
+      el.diffChip.style.setProperty('--diff-dot', diffCfg.color || '#38bdf8');
+      el.diffChip.style.borderColor = `${diffCfg.color || '#38bdf8'}66`;
+    }
 
     if (isTitle) return;
 

@@ -155,9 +155,21 @@ export const CONFIG = {
   },
 
   DIFFICULTY: {
+    rookie: {
+      id: 'rookie',
+      label: 'Rookie',
+      tagline: 'Easy pace · Huge sweet spot',
+      color: '#2ecc71',
+      speedScale: 0.78,
+      swingScale: 0.40,
+      timingWindowScale: 1.50,
+      fielderSpeedScale: 0.75,
+    },
     chill: {
       id: 'chill',
       label: 'Chill',
+      tagline: 'Smooth pace · Balanced swing',
+      color: '#38bdf8',
       speedScale: 0.88,
       swingScale: 0.65,
       timingWindowScale: 1.25,
@@ -166,10 +178,22 @@ export const CONFIG = {
     pro: {
       id: 'pro',
       label: 'Pro',
+      tagline: 'Quick pace · Sharp movement',
+      color: '#ffc83d',
       speedScale: 1.12,
       swingScale: 1.25,
       timingWindowScale: 0.82,
       fielderSpeedScale: 1.15,
+    },
+    legend: {
+      id: 'legend',
+      label: 'Legend',
+      tagline: 'Express pace · Razor sweet spot',
+      color: '#ff4d5a',
+      speedScale: 1.28,
+      swingScale: 1.65,
+      timingWindowScale: 0.65,
+      fielderSpeedScale: 1.32,
     },
   },
 

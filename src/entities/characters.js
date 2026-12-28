@@ -1228,24 +1228,29 @@ export function createCharacters(scene, config = {}) {
         bowlerRig.hips.position.y = 0.84 + Math.sin(t * 4.2) * 0.02;
       }
     } else if (isWicketCelebrate) {
-      // Double fist-pump celebration jumping on wicket!
-      const hop = Math.abs(Math.sin(t * 8.5)) * 0.22;
+      // Signature wings-out airplane wicket celebration!
+      const hop = Math.abs(Math.sin(t * 8.2)) * 0.16;
+      const bank = Math.sin(t * 3.8) * 0.22;
       bowlerRig.hips.position.y = 0.84 + hop;
-      bowlerRig.torso.rotation.x = damp(bowlerRig.torso.rotation.x, -0.12, 10, dt);
-      bowlerRig.torso.rotation.y = damp(bowlerRig.torso.rotation.y, 0, 10, dt);
-      bowlerRig.rightArm.rotation.x = -2.45 + Math.sin(t * 11) * 0.22;
-      bowlerRig.rightArm.rotation.z = -0.35;
-      bowlerRig.rightForearm.rotation.x = -0.35;
-      bowlerRig.leftArm.rotation.x = -2.45 - Math.sin(t * 11) * 0.22;
-      bowlerRig.leftArm.rotation.z = 0.35;
-      bowlerRig.leftForearm.rotation.x = -0.35;
-      bowlerRig.leftLeg.rotation.x = -0.18;
-      bowlerRig.rightLeg.rotation.x = 0.18;
+      bowlerRig.torso.rotation.x = damp(bowlerRig.torso.rotation.x, 0.26, 10, dt);
+      bowlerRig.torso.rotation.y = damp(bowlerRig.torso.rotation.y, Math.sin(t * 3.2) * 0.25, 10, dt);
+      bowlerRig.torso.rotation.z = bank;
+      bowlerRig.rightArm.rotation.x = -0.18;
+      bowlerRig.rightArm.rotation.z = -1.42;
+      bowlerRig.rightForearm.rotation.x = -0.08;
+      bowlerRig.leftArm.rotation.x = -0.18;
+      bowlerRig.leftArm.rotation.z = 1.42;
+      bowlerRig.leftForearm.rotation.x = -0.08;
+      bowlerRig.leftLeg.rotation.x = Math.sin(t * 10) * 0.48;
+      bowlerRig.rightLeg.rotation.x = -Math.sin(t * 10) * 0.48;
+      bowlerRig.leftKnee.rotation.x = 0.35;
+      bowlerRig.rightKnee.rotation.x = 0.35;
     } else if (phase === 'BALL_HIT') {
       // Watch ball fly toward outfield!
       bowlerRig.hips.position.y = damp(bowlerRig.hips.position.y, 0.84, 10, dt);
       bowlerRig.torso.rotation.x = damp(bowlerRig.torso.rotation.x, 0.04, 8, dt);
       bowlerRig.torso.rotation.y = damp(bowlerRig.torso.rotation.y, 0, 8, dt);
+      bowlerRig.torso.rotation.z = damp(bowlerRig.torso.rotation.z, 0, 8, dt);
       bowlerRig.leftArm.rotation.x = damp(bowlerRig.leftArm.rotation.x, -0.25, 8, dt);
       bowlerRig.rightArm.rotation.x = damp(bowlerRig.rightArm.rotation.x, -0.25, 8, dt);
       bowlerRig.leftArm.rotation.z = 0.22;
@@ -1259,7 +1264,7 @@ export function createCharacters(scene, config = {}) {
         bowlerRig.root.rotation.y = dampAngle(bowlerRig.root.rotation.y, lookYaw, 6, dt);
       }
     } else {
-      // READY / TITLE / BALL_DEAD / OVER_COMPLETE -> walk cleanly back to runup mark
+      // READY / TITLE / BALL_DEAD / OVER_COMPLETE -> walk cleanly back with authentic ball-polish rub
       localRunupProgress = 0;
       bowlerFollowTimer = 0;
       bowlerRig.root.position.x = damp(bowlerRig.root.position.x, 0.32, 6, dt);
@@ -1267,16 +1272,18 @@ export function createCharacters(scene, config = {}) {
       bowlerRig.root.rotation.y = dampAngle(bowlerRig.root.rotation.y, 0, 8, dt);
 
       const breathe = Math.sin(t * 2.6 + 1.2);
+      const polish = phase === 'READY' ? Math.sin(t * 10.5) * 0.18 : 0;
       bowlerRig.hips.position.y = damp(bowlerRig.hips.position.y, 0.84 + breathe * 0.018, 10, dt);
-      bowlerRig.torso.rotation.x = damp(bowlerRig.torso.rotation.x, 0.05, 8, dt);
+      bowlerRig.torso.rotation.x = damp(bowlerRig.torso.rotation.x, 0.08, 8, dt);
       bowlerRig.torso.rotation.y = damp(bowlerRig.torso.rotation.y, 0, 8, dt);
-      bowlerRig.head.rotation.x = damp(bowlerRig.head.rotation.x, 0, 8, dt);
+      bowlerRig.torso.rotation.z = damp(bowlerRig.torso.rotation.z, 0, 8, dt);
+      bowlerRig.head.rotation.x = damp(bowlerRig.head.rotation.x, phase === 'READY' ? 0.14 : 0, 8, dt);
       bowlerRig.leftArm.rotation.x = damp(bowlerRig.leftArm.rotation.x, -0.1 + breathe * 0.05, 8, dt);
-      bowlerRig.rightArm.rotation.x = damp(bowlerRig.rightArm.rotation.x, -0.35 - breathe * 0.06, 8, dt);
+      bowlerRig.rightArm.rotation.x = damp(bowlerRig.rightArm.rotation.x, -0.32 + polish, 10, dt);
       bowlerRig.leftArm.rotation.z = 0.14;
-      bowlerRig.rightArm.rotation.z = -0.14;
+      bowlerRig.rightArm.rotation.z = -0.06;
       bowlerRig.leftForearm.rotation.x = -0.25;
-      bowlerRig.rightForearm.rotation.x = -0.55;
+      bowlerRig.rightForearm.rotation.x = -0.68 - Math.abs(polish) * 0.4;
       bowlerRig.leftLeg.rotation.x = damp(bowlerRig.leftLeg.rotation.x, 0, 8, dt);
       bowlerRig.rightLeg.rotation.x = damp(bowlerRig.rightLeg.rotation.x, 0, 8, dt);
       bowlerRig.leftKnee.rotation.x = damp(bowlerRig.leftKnee.rotation.x, 0, 8, dt);
