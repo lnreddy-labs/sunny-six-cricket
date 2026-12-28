@@ -1169,3 +1169,131 @@ export function createFloodlightGlowTexture() {
   return finalizeTexture(canvas);
 }
 
+/**
+ * Dense photorealistic stadium crowd texture simulating thousands of seated spectators
+ * across stepped concrete rows with realistic aisles, railings, and team color mix.
+ */
+export function createCrowdTierTexture(repeatX = 12) {
+  const w = 1024;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rng = createRng(8842);
+
+  // Deep shaded concrete stadium bowl backing
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0.0, '#101824');
+  bg.addColorStop(0.5, '#192434');
+  bg.addColorStop(1.0, '#111926');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal stepped seating rows
+  const rows = 14;
+  const rowH = h / rows;
+  const palette = [
+    '#1f4ea3', '#163878', '#e8edf5', '#c8343a', '#8c1d22',
+    '#d9a12b', '#2b6cb0', '#4a5568', '#f1f5f9', '#204051',
+    '#3b6b8c', '#b88628', '#334155', '#e2e8f0',
+  ];
+  const skins = ['#e2b28b', '#c68a62', '#9e623d', '#d6a47f', '#7d4b27'];
+
+  for (let r = 0; r < rows; r++) {
+    const ry = r * rowH;
+    // Shadow line under seat row
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillRect(0, ry + rowH - 3, w, 3);
+
+    // Draw dense seated spectators along the row
+    for (let x = 0; x < w; x += 6) {
+      // Leave crisp vertical concrete stair aisles every ~128px
+      const mod = x % 128;
+      if (mod > 114) {
+        if (rng() < 0.85) {
+          ctx.fillStyle = 'rgba(130, 140, 155, 0.32)';
+          ctx.fillRect(x, ry + 2, 5, rowH - 4);
+          continue;
+        }
+      }
+      // Small occasional empty seat gap for organic realism
+      if (rng() < 0.08) {
+        ctx.fillStyle = '#203048';
+        ctx.fillRect(x, ry + 6, 4.5, rowH - 7);
+        continue;
+      }
+
+      const ox = (rng() - 0.5) * 1.6;
+      const oy = (rng() - 0.5) * 1.4;
+      const shirt = palette[Math.floor(rng() * palette.length)];
+      const skin = skins[Math.floor(rng() * skins.length)];
+
+      // Torso / jersey
+      ctx.fillStyle = shirt;
+      ctx.fillRect(x + ox, ry + 7 + oy, 5.2, rowH - 7);
+
+      // Subtle shaded head
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.arc(x + 2.6 + ox, ry + 4.8 + oy, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Crisp subtle top concrete safety handrail
+  ctx.fillStyle = 'rgba(220, 226, 235, 0.5)';
+  ctx.fillRect(0, 0, w, 3);
+  ctx.fillRect(0, h - 4, w, 4);
+
+  return finalizeTexture(canvas, {
+    repeatX,
+    repeatY: 1,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  });
+}
+
+/**
+ * Glowing continuous mid-tier LED broadcast ribbon texture encircling the stadium bowl.
+ */
+export function createRibbonLEDTexture(repeatX = 10) {
+  const w = 1024;
+  const h = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0.0, '#0d2240');
+  grad.addColorStop(0.25, '#194a8f');
+  grad.addColorStop(0.5, '#0b1930');
+  grad.addColorStop(0.75, '#a3282e');
+  grad.addColorStop(1.0, '#0d2240');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle gold hairline borders
+  ctx.fillStyle = '#e6b42c';
+  ctx.fillRect(0, 0, w, 4);
+  ctx.fillRect(0, h - 4, w, 4);
+
+  ctx.font = '800 28px "Inter", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  const labels = ['WORLD SERIES', 'LIVE 4K', 'SUNNY SIX', 'CHAMPIONS'];
+  for (let i = 0; i < labels.length; i++) {
+    ctx.fillText(labels[i], (i + 0.5) * (w / labels.length), h / 2 + 1);
+  }
+
+  return finalizeTexture(canvas, {
+    repeatX,
+    repeatY: 1,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  });
+}
+
+

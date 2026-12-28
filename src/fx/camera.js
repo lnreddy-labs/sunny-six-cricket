@@ -130,16 +130,16 @@ export function createCameraController(camera, config = {}) {
         -3.5
       );
     } else {
-      // Broadcast pitch-down angle: crisp pitch length, bounce marker & bat-ball contact
+      // Broadcast TV camera: slightly lower hero pitch angle showcasing the massive 360° bowl & roof
       _desiredPos.set(
         aimSin * 0.72 + (inFlight ? bx * 0.15 : 0),
-        4.15 + (inFlight ? clamp((by - 1.35) * 0.1, -0.12, 0.28) : 0),
-        17.85 + (inFlight ? -0.35 : 0)
+        3.45 + (inFlight ? clamp((by - 1.35) * 0.1, -0.12, 0.28) : 0),
+        17.65 + (inFlight ? -0.35 : 0)
       );
       _desiredLook.set(
         aimSin * 0.28 + (inFlight ? bx * 0.28 : 0),
-        1.05 + (inFlight ? (by - 1.0) * 0.12 : 0),
-        -2.5
+        1.45 + (inFlight ? (by - 1.0) * 0.12 : 0),
+        -4.5
       );
     }
   }

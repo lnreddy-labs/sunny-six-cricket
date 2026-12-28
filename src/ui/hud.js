@@ -92,6 +92,12 @@ const SVG = {
       <path d="M3 3v5h5"/>
     </svg>
   `,
+  lighting: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5" fill="currentColor" fill-opacity="0.22"/>
+      <path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>
+    </svg>
+  `,
   menu: `
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M3 10.5L12 3l9 7.5"/>
@@ -201,11 +207,11 @@ export function createHUD(rootEl, bus, config) {
         <div class="ss-emblem">
           ${SVG.emblem}
           <div class="ss-emblem-text">
-            <span class="ss-emblem-kicker">Championship Arcade</span>
+            <span class="ss-emblem-kicker">Pro Stadium Edition</span>
             <h1 class="ss-emblem-title">SUNNY SIX</h1>
           </div>
         </div>
-        <p class="ss-tagline">Golden-Hour Stadium Cricket</p>
+        <p class="ss-tagline">Live 3D International Cricket</p>
       </div>
 
       <div class="ss-title-actions">
@@ -271,6 +277,9 @@ export function createHUD(rootEl, bus, config) {
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-camera" title="Toggle Camera [C]" aria-label="Toggle Camera">
             ${SVG.camera}
+          </button>
+          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-lighting" title="Time of Day [L]" aria-label="Cycle Time of Day">
+            ${SVG.lighting}
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-restart" title="Restart [R]" aria-label="Restart Match">
             ${SVG.restart}
@@ -429,6 +438,7 @@ export function createHUD(rootEl, bus, config) {
 
     btnMute: q('[data-role="btn-mute"]'),
     btnCamera: q('[data-role="btn-camera"]'),
+    btnLighting: q('[data-role="btn-lighting"]'),
     btnRestart: q('[data-role="btn-restart"]'),
     btnMenu: q('[data-role="btn-menu"]'),
 
@@ -482,6 +492,9 @@ export function createHUD(rootEl, bus, config) {
 
   el.btnMute.addEventListener('click', stopAndEmit(bus, 'ui:toggleMute'));
   el.btnCamera.addEventListener('click', stopAndEmit(bus, 'ui:toggleCamera'));
+  if (el.btnLighting) {
+    el.btnLighting.addEventListener('click', stopAndEmit(bus, 'ui:toggleLighting'));
+  }
   el.btnRestart.addEventListener('click', stopAndEmit(bus, 'ui:restart'));
   el.btnMenu.addEventListener('click', stopAndEmit(bus, 'ui:menu'));
 

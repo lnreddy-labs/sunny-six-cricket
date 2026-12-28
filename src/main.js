@@ -100,6 +100,11 @@ function init() {
   let lastFrameTime = performance.now();
   let phaseTimer = 0;
   let hitStopTimer = 0;
+  let slowMoTimer = 0;
+  let slowMoTarget = 1.0;
+  let timeScale = 1.0;
+  const TIME_MODES = ['golden', 'day', 'night'];
+  let timeModeIdx = 0;
   let runupProgress = 0;
   let swingActive = false;
   let swingTimer = 0;
@@ -280,6 +285,8 @@ function init() {
     recordBallResult({ symbol: 'W', runs: 0, isWicket: true, outcome });
     umpireSignal = 'out';
     hitStopTimer = TIMING.hitStopWicket;
+    slowMoTimer = 1.15;
+    slowMoTarget = 0.32;
     audio.playGasp();
     cameraCtrl.shake(0.55);
     hud.showBanner(label, 'wicket', subtext);
@@ -471,6 +478,10 @@ function init() {
       const isLoft = state.shotType === 'loft';
       if (q === 'PERFECT') {
         hitStopTimer = TIMING.hitStopPerfect;
+        if (isLoft) {
+          slowMoTimer = 0.65;
+          slowMoTarget = 0.55;
+        }
         cameraCtrl.shake(isLoft ? 0.36 : 0.28);
         cameraCtrl.punchFov(isLoft ? 6.5 : 4.5);
         trailColor = isLoft ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailFour;
@@ -527,7 +538,25 @@ function init() {
   bus.on('ui:restart', () => startMatch());
   bus.on('ui:menu', () => goToMenu());
   bus.on('ui:toggleMute', () => toggleMute());
+  function cycleTimeOfDay() {
+    audio.unlock();
+    audio.playClick();
+    timeModeIdx = (timeModeIdx + 1) % TIME_MODES.length;
+    const mode = TIME_MODES[timeModeIdx];
+    const preset = stadium.setTimeOfDay(mode);
+    if (preset && typeof preset.exposure === 'number') {
+      renderer.toneMappingExposure = preset.exposure;
+    }
+    const labels = {
+      golden: 'GOLDEN HOUR',
+      day: 'DAY MATCH',
+      night: 'NIGHT FLOODLIGHTS',
+    };
+    hud.showBanner(labels[mode] || mode.toUpperCase(), 'info', 'LIGHTING [L]');
+  }
+
   bus.on('ui:toggleCamera', () => toggleCamera());
+  bus.on('ui:toggleLighting', () => cycleTimeOfDay());
   bus.on('ui:shotType', (type) => setShotType(type));
   bus.on('ui:mode', (mode) => {
     if (!CONFIG.MODES[mode]) return;
@@ -594,6 +623,8 @@ function init() {
       if (state.phase !== STATES.TITLE) startMatch();
     } else if (code === 'KeyC') {
       toggleCamera();
+    } else if (code === 'KeyL') {
+      cycleTimeOfDay();
     } else if (code === 'KeyM') {
       toggleMute();
     }

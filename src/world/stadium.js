@@ -11,6 +11,8 @@ import {
   createBoundaryMarkerTexture,
   createFloodlightGlowTexture,
   createSoftParticleTexture,
+  createCrowdTierTexture,
+  createRibbonLEDTexture,
 } from './textures.js';
 
 /**
@@ -494,243 +496,165 @@ export function createStadium(scene, config) {
   });
 
   // Stand definitions: angle in XZ plane (0 = +X, PI/2 = +Z, PI = -X, -PI/2 = -Z)
-  const standDefs = [
-    // East (Off-side) main pavilion stand
-    { centerAngle: 0.0, arc: 0.82, tiers: 3, hasRoof: true, roofMat: roofNavyMat, tierDepth: 2.35, tierRise: 2.0, innerR: 57.5 },
-    // West (Leg-side) main grandstand
-    { centerAngle: Math.PI, arc: 0.82, tiers: 3, hasRoof: true, roofMat: roofTealMat, tierDepth: 2.35, tierRise: 2.0, innerR: 57.5 },
-    // North-West wing (left of bowler sight-screen)
-    { centerAngle: -Math.PI * 0.65, arc: 0.42, tiers: 2, hasRoof: false, roofMat: roofNavyMat, tierDepth: 2.2, tierRise: 1.85, innerR: 58.2 },
-    // South-East wing (flanking batter camera cleanly off-axis)
-    { centerAngle: Math.PI * 0.35, arc: 0.38, tiers: 2, hasRoof: false, roofMat: roofTealMat, tierDepth: 2.1, tierRise: 1.7, innerR: 59.0 },
-    // South-West wing (flanking batter camera cleanly off-axis)
-    { centerAngle: Math.PI * 0.65, arc: 0.38, tiers: 2, hasRoof: false, roofMat: roofNavyMat, tierDepth: 2.1, tierRise: 1.7, innerR: 59.0 },
-  ];
+  // ---------------------------------------------------------------------------
+  // 8b. Monumental 360° Enclosed Multi-Tier International Stadium Bowl
+  // ---------------------------------------------------------------------------
+  const crowdLowerTex = createCrowdTierTexture(18);
+  const crowdUpperTex = createCrowdTierTexture(22);
+  const ribbonTex = createRibbonLEDTexture(14);
 
+  const lowerCrowdMat = new THREE.MeshStandardMaterial({
+    map: crowdLowerTex,
+    roughness: 0.9,
+    metalness: 0.0,
+    side: THREE.BackSide,
+  });
+  const upperCrowdMat = new THREE.MeshStandardMaterial({
+    map: crowdUpperTex,
+    roughness: 0.9,
+    metalness: 0.0,
+    side: THREE.BackSide,
+  });
+  const ribbonMat = new THREE.MeshStandardMaterial({
+    map: ribbonTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: ribbonTex,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+    metalness: 0.1,
+    side: THREE.BackSide,
+  });
+  const glassBoxMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f1c2e,
+    roughness: 0.12,
+    metalness: 0.65,
+    clearcoat: 0.9,
+    side: THREE.BackSide,
+  });
+  const bowlShellMat = new THREE.MeshStandardMaterial({
+    color: 0x16202e,
+    roughness: 0.85,
+    metalness: 0.15,
+    side: THREE.FrontSide,
+  });
+
+  // Lower seating bowl (sloped 360° ring rising from r=57.5m, y=1.1m to r=64.5m, y=8.4m)
+  const lowerBowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(64.5, 57.5, 7.6, 72, 1, true),
+    lowerCrowdMat
+  );
+  lowerBowl.position.y = 4.9;
+  group.add(lowerBowl);
+
+  // Exterior lower concrete fascia skirt
+  const lowerOuterWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(65.0, 65.0, 9.2, 72, 1, true),
+    bowlShellMat
+  );
+  lowerOuterWall.position.y = 4.6;
+  group.add(lowerOuterWall);
+
+  // Glowing continuous mid-tier LED broadcast ribbon
+  const ledRibbon = new THREE.Mesh(
+    new THREE.CylinderGeometry(63.4, 63.4, 1.35, 72, 1, true),
+    ribbonMat
+  );
+  ledRibbon.position.y = 9.2;
+  group.add(ledRibbon);
+
+  // Dark tinted corporate glass hospitality suites band
+  const glassRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(64.0, 63.8, 2.2, 72, 1, true),
+    glassBoxMat
+  );
+  glassRing.position.y = 10.95;
+  group.add(glassRing);
+
+  // Upper seating bowl (massive towering 360° deck rising from r=64.2m, y=12.1m to r=72.0m, y=21.0m)
+  const upperBowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(72.0, 64.2, 9.0, 72, 1, true),
+    upperCrowdMat
+  );
+  upperBowl.position.y = 16.5;
+  group.add(upperBowl);
+
+  // Exterior upper stadium shell wall
+  const upperOuterWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(73.2, 72.5, 22.8, 72, 1, true),
+    bowlShellMat
+  );
+  upperOuterWall.position.y = 11.4;
+  group.add(upperOuterWall);
+
+  // Sweeping cantilevered curved steel roof ring (enclosing sky aperture cleanly)
+  const roofUnderMat = new THREE.MeshStandardMaterial({
+    color: 0x1a2536,
+    roughness: 0.62,
+    metalness: 0.45,
+    side: THREE.DoubleSide,
+  });
+  const roofInnerR = 57.2;
+  const roofOuterR = 73.6;
+  const roofRing = new THREE.Mesh(
+    new THREE.RingGeometry(roofInnerR, roofOuterR, 72),
+    roofUnderMat
+  );
+  roofRing.rotation.x = Math.PI / 2;
+  roofRing.position.y = 22.8;
+  group.add(roofRing);
+
+  // Crisp glowing inner roof lip fascia
+  const roofLip = new THREE.Mesh(
+    new THREE.CylinderGeometry(roofInnerR, roofInnerR, 0.72, 72, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0xd4d9e2,
+      roughness: 0.4,
+      metalness: 0.6,
+      side: THREE.DoubleSide,
+    })
+  );
+  roofLip.position.y = 22.55;
+  group.add(roofLip);
+
+  // 32 radial architectural steel roof trusses supporting the cantilevered canopy
+  const trussCount = 32;
+  const trussMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa6b8,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  for (let i = 0; i < trussCount; i++) {
+    const a = (i / trussCount) * Math.PI * 2;
+    const beamLen = roofOuterR - roofInnerR + 0.6;
+    const beamMid = (roofInnerR + roofOuterR) * 0.5;
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(beamLen, 0.48, 0.34), trussMat);
+    truss.position.set(Math.cos(a) * beamMid, 22.45, Math.sin(a) * beamMid);
+    truss.rotation.y = -a;
+    group.add(truss);
+
+    // Subtle vertical roof mast rib rising down exterior deck
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.2, 0.45), trussMat);
+    col.position.set(Math.cos(a) * (roofOuterR - 1.2), 21.4, Math.sin(a) * (roofOuterR - 1.2));
+    col.rotation.y = -a;
+    group.add(col);
+  }
+
+  // Keep empty crowd/pennant arrays for clean compatibility with update()
   const crowdData = [];
   const pennants = [];
-  const jerseyPalette = [
-    COLORS.stadiumAmber,
-    COLORS.ropeCoral,
-    0x56ccf2,
-    0xfdf8ee,
-    COLORS.stadiumTeal,
-    COLORS.batterPrimary,
-    0xff9f1c,
-    0x7bed9f,
-  ].map((c) => new THREE.Color(c));
-  const skinPalette = COLORS.skinTones.map((c) => new THREE.Color(c));
-  const pennantColors = [COLORS.ropeCoral, COLORS.stadiumAmber, 0x56ccf2, 0xfdf8ee, COLORS.stadiumTeal];
-
-  function buildStand(def) {
-    const segCount = Math.max(4, Math.round(def.arc * 10));
-    const stepAngle = def.arc / segCount;
-    const startAngle = def.centerAngle - def.arc / 2;
-
-    for (let t = 0; t < def.tiers; t++) {
-      const tierInner = def.innerR + t * def.tierDepth;
-      const tierMid = tierInner + def.tierDepth * 0.5;
-      const tierH = (t + 1) * def.tierRise;
-      const tierTopY = tierH;
-
-      for (let s = 0; s < segCount; s++) {
-        const aMid = startAngle + (s + 0.5) * stepAngle;
-        const blockLen = stepAngle * tierMid * 1.035;
-
-        // Concrete stepped block
-        const block = new THREE.Mesh(
-          new THREE.BoxGeometry(def.tierDepth, tierH, blockLen),
-          concreteMat
-        );
-        block.position.set(Math.cos(aMid) * tierMid, tierH / 2, Math.sin(aMid) * tierMid);
-        block.rotation.y = -aMid;
-        block.castShadow = true;
-        block.receiveShadow = true;
-        group.add(block);
-
-        // Navy seating deck cap
-        const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(def.tierDepth + 0.08, 0.22, blockLen + 0.05),
-          seatDeckMat
-        );
-        cap.position.set(Math.cos(aMid) * tierMid, tierTopY + 0.08, Math.sin(aMid) * tierMid);
-        cap.rotation.y = -aMid;
-        cap.receiveShadow = true;
-        group.add(cap);
-
-        // Front gold/cream fascia stripe on frontmost tier
-        if (t === 0) {
-          const trim = new THREE.Mesh(
-            new THREE.BoxGeometry(0.18, 0.34, blockLen + 0.06),
-            def.hasRoof ? goldTrimMat : concreteMat
-          );
-          trim.position.set(Math.cos(aMid) * (tierInner - 0.08), tierTopY - 0.2, Math.sin(aMid) * (tierInner - 0.08));
-          trim.rotation.y = -aMid;
-          group.add(trim);
-        }
-
-        // Populate stylized crowd seats on this block (2 rows deep per tier)
-        const seatsAcross = Math.max(3, Math.floor(blockLen / 0.88));
-        for (let r = 0; r < 2; r++) {
-          const seatR = tierInner + 0.55 + r * 1.15;
-          for (let c = 0; c < seatsAcross; c++) {
-            // Leave realistic sparse gaps for natural charm
-            if (rng() < 0.14) continue;
-            const aOffset = ((c + 0.5) / seatsAcross - 0.5) * stepAngle * 0.9;
-            const sa = aMid + aOffset;
-            const baseX = Math.cos(sa) * seatR;
-            const baseZ = Math.sin(sa) * seatR;
-            const baseY = tierTopY + 0.22 + r * 0.32;
-
-            crowdData.push({
-              x: baseX,
-              y: baseY,
-              z: baseZ,
-              rotY: -sa + Math.PI / 2,
-              phase: rng() * Math.PI * 2,
-              waveAngle: sa,
-              freq: 1.8 + rng() * 1.6,
-              cheerAmp: 0.45 + rng() * 0.55,
-              jersey: jerseyPalette[Math.floor(rng() * jerseyPalette.length)],
-              skin: skinPalette[Math.floor(rng() * skinPalette.length)],
-              scale: 0.88 + rng() * 0.26,
-            });
-          }
-        }
-      }
-    }
-
-    // Sweeping cantilevered canopy roof + pennant flags for main stands
-    if (def.hasRoof) {
-      const roofInner = def.innerR - 0.6;
-      const roofOuter = def.innerR + def.tiers * def.tierDepth + 1.4;
-      const roofMid = (roofInner + roofOuter) / 2;
-      const roofWidth = roofOuter - roofInner;
-      const roofBaseY = def.tiers * def.tierRise + 3.45;
-
-      for (let s = 0; s < segCount; s++) {
-        const aMid = startAngle + (s + 0.5) * stepAngle;
-        const rLen = stepAngle * roofMid * 1.045;
-
-        const roofPanel = new THREE.Mesh(
-          new THREE.BoxGeometry(roofWidth, 0.36, rLen),
-          def.roofMat
-        );
-        roofPanel.position.set(Math.cos(aMid) * roofMid, roofBaseY, Math.sin(aMid) * roofMid);
-        roofPanel.rotation.order = 'YXZ';
-        roofPanel.rotation.y = -aMid;
-        roofPanel.rotation.z = -0.09; // sweep front edge gracefully upward toward field
-        roofPanel.castShadow = true;
-        group.add(roofPanel);
-
-        // Crisp front gold edge fascia
-        const edgeY = roofBaseY + Math.sin(0.09) * (roofWidth / 2);
-        const fascia = new THREE.Mesh(
-          new THREE.BoxGeometry(0.24, 0.5, rLen + 0.05),
-          goldTrimMat
-        );
-        fascia.position.set(Math.cos(aMid) * (roofInner + 0.12), edgeY, Math.sin(aMid) * (roofInner + 0.12));
-        fascia.rotation.y = -aMid;
-        group.add(fascia);
-
-        // Steel back support struts at every other segment
-        if (s % 2 === 0 || s === segCount - 1) {
-          const postR = roofOuter - 1.3;
-          const postH = 3.9;
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, postH, 8), strutMat);
-          post.position.set(
-            Math.cos(aMid) * postR,
-            def.tiers * def.tierRise + postH / 2 - 0.1,
-            Math.sin(aMid) * postR
-          );
-          group.add(post);
-        }
-
-        // Fluttering pennant flags along the roofline
-        if (s % 2 === 1) {
-          const poleR = roofInner + 0.6;
-          const poleY = edgeY + 0.3;
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.3, 6), strutMat);
-          pole.position.set(Math.cos(aMid) * poleR, poleY + 1.15, Math.sin(aMid) * poleR);
-          group.add(pole);
-
-          const flagColor = pennantColors[(s + Math.round(def.centerAngle * 3) + 10) % pennantColors.length];
-          const flagShape = new THREE.Shape();
-          flagShape.moveTo(0, 0.42);
-          flagShape.lineTo(1.55, 0);
-          flagShape.lineTo(0, -0.42);
-          flagShape.closePath();
-          const flagGeo = new THREE.ShapeGeometry(flagShape);
-          const flagMesh = new THREE.Mesh(
-            flagGeo,
-            new THREE.MeshStandardMaterial({
-              color: flagColor,
-              roughness: 0.65,
-              side: THREE.DoubleSide,
-            })
-          );
-          flagMesh.position.set(Math.cos(aMid) * poleR, poleY + 1.9, Math.sin(aMid) * poleR);
-          flagMesh.rotation.y = -aMid + 0.4;
-          group.add(flagMesh);
-
-          pennants.push({
-            mesh: flagMesh,
-            baseRotY: flagMesh.rotation.y,
-            phase: rng() * Math.PI * 2,
-          });
-        }
-      }
-    }
-  }
-
-  standDefs.forEach(buildStand);
-
-  // Build InstancedMesh crowd (bodies + heads)
-  const crowdCount = crowdData.length;
-  const bodyGeo = new THREE.CylinderGeometry(0.21, 0.25, 0.62, 7);
-  bodyGeo.translate(0, 0.31, 0);
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.72,
-    metalness: 0.0,
-  });
-  const crowdBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, crowdCount);
-
-  const headGeo = new THREE.SphereGeometry(0.175, 7, 6);
-  headGeo.translate(0, 0.77, 0);
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.75,
-    metalness: 0.0,
-  });
-  const crowdHeads = new THREE.InstancedMesh(headGeo, headMat, crowdCount);
-
-  for (let i = 0; i < crowdCount; i++) {
-    const c = crowdData[i];
-    dummy.position.set(c.x, c.y, c.z);
-    dummy.rotation.set(0, c.rotY, 0);
-    dummy.scale.setScalar(c.scale);
-    dummy.updateMatrix();
-    crowdBodies.setMatrixAt(i, dummy.matrix);
-    crowdHeads.setMatrixAt(i, dummy.matrix);
-    crowdBodies.setColorAt(i, c.jersey);
-    crowdHeads.setColorAt(i, c.skin);
-  }
-  crowdBodies.instanceMatrix.needsUpdate = true;
-  crowdHeads.instanceMatrix.needsUpdate = true;
-  if (crowdBodies.instanceColor) crowdBodies.instanceColor.needsUpdate = true;
-  if (crowdHeads.instanceColor) crowdHeads.instanceColor.needsUpdate = true;
-  group.add(crowdBodies, crowdHeads);
+  const crowdCount = 0;
+  const crowdBodies = { instanceMatrix: { needsUpdate: false }, setMatrixAt: () => {} };
+  const crowdHeads = { instanceMatrix: { needsUpdate: false }, setMatrixAt: () => {} };
 
   // ---------------------------------------------------------------------------
-  // 9. Four iconic angled floodlight towers at the diagonal corners
+  // 9. Four iconic towering stadium floodlight pylons above the roofline
   // ---------------------------------------------------------------------------
-  const lampPanelMat = new THREE.MeshBasicMaterial({ color: 0xfff6d6 });
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5a4f });
+  const lampPanelMat = new THREE.MeshBasicMaterial({ color: 0xfff8e2 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff4e42 });
   const towerMat = new THREE.MeshStandardMaterial({
-    color: 0xd8e0ec,
-    roughness: 0.45,
-    metalness: 0.5,
+    color: 0xc8d2de,
+    roughness: 0.42,
+    metalness: 0.65,
   });
 
   const towerAngles = [
@@ -739,31 +663,28 @@ export function createStadium(scene, config) {
     -Math.PI * 0.23,
     -Math.PI * 0.77,
   ];
-  const towerR = 67;
+  const towerR = 70.5;
 
   towerAngles.forEach((a) => {
     const tGroup = new THREE.Group();
     tGroup.position.set(Math.cos(a) * towerR, 0, Math.sin(a) * towerR);
-    // Point local +Z toward stadium center
     tGroup.lookAt(0, 0, 0);
 
     // Concrete footing plinth
     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.2, 2.4, 8), concreteMat);
     base.position.y = 1.2;
-    base.castShadow = true;
     tGroup.add(base);
 
-    // Tapered angled mast leaning slightly inward toward the oval
-    const mastH = 26;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, mastH, 8), towerMat);
+    // Tall tapered lattice-steel mast rising well above the 22.8m roof
+    const mastH = 34;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 1.05, mastH, 8), towerMat);
     mast.position.set(0, mastH / 2 + 1.0, 2.0);
     mast.rotation.x = 0.14;
-    mast.castShadow = true;
     tGroup.add(mast);
 
-    // Navy collar accent bands
-    for (const hFrac of [0.35, 0.68]) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.5, 8), frameMat);
+    // Horizontal steel bracing collars
+    for (const hFrac of [0.35, 0.65, 0.85]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.92, 0.55, 8), frameMat);
       band.position.set(0, mastH * hFrac + 1.0, 2.0 + (hFrac - 0.5) * mastH * 0.14);
       band.rotation.x = 0.14;
       tGroup.add(band);
@@ -771,38 +692,38 @@ export function createStadium(scene, config) {
 
     // Floodlight bank head angled down toward the pitch
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, mastH + 0.8, 3.85);
-    headPivot.rotation.x = 0.42;
+    headPivot.position.set(0, mastH + 0.8, 4.4);
+    headPivot.rotation.x = 0.44;
 
-    const headBox = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.6, 0.85), frameMat);
+    const headBox = new THREE.Mesh(new THREE.BoxGeometry(8.8, 4.2, 0.95), frameMat);
     headPivot.add(headBox);
 
-    // 4 x 2 glowing warm-white LED bank grid
-    for (let gx = 0; gx < 4; gx++) {
+    // 5 x 2 high-output stadium LED lamp grid
+    for (let gx = 0; gx < 5; gx++) {
       for (let gy = 0; gy < 2; gy++) {
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.32), lampPanelMat);
-        panel.position.set(-2.4 + gx * 1.6, -0.78 + gy * 1.56, 0.46);
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.48), lampPanelMat);
+        panel.position.set(-3.2 + gx * 1.6, -0.92 + gy * 1.84, 0.5);
         headPivot.add(panel);
       }
     }
 
-    // Soft additive atmospheric halo around each active floodlight bank
+    // Soft additive atmospheric halo around each floodlight bank
     const floodHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: createFloodlightGlowTexture(),
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        opacity: 0.52,
+        opacity: 0.42,
       })
     );
-    floodHalo.position.set(0, 0, 1.1);
-    floodHalo.scale.set(16, 12, 1);
+    floodHalo.position.set(0, 0, 1.2);
+    floodHalo.scale.set(18, 13, 1);
     headPivot.add(floodHalo);
 
-    // Tiny red aviation warning beacon atop light head
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), beaconMat);
-    beacon.position.set(0, 2.15, 0);
+    // Tiny red aviation warning beacon atop pylon
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
+    beacon.position.set(0, 2.5, 0);
     headPivot.add(beacon);
 
     tGroup.add(headPivot);
@@ -810,83 +731,99 @@ export function createStadium(scene, config) {
   });
 
   // ---------------------------------------------------------------------------
-  // 10. Natural foliage clusters framing stadium vista & outer perimeter
+  // 10b. 3D Instanced grass blades along the pitch border & crease for close-up depth
   // ---------------------------------------------------------------------------
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c412c, roughness: 0.94 });
-  const leafColors = [0x2a5426, 0x35642e, 0x426e32, 0x224620, 0x4c7036];
-  const leafMats = leafColors.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0.0 })
-  );
-  const crownGeo = new THREE.DodecahedronGeometry(1, 2);
-  {
-    const pos = crownGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const bump = 1.0 + 0.16 * Math.sin(vx * 4.3 + vz * 3.1) + 0.12 * Math.cos(vy * 5.2 - vx * 2.7);
-      pos.setXYZ(i, vx * bump, vy * bump, vz * bump);
-    }
-    crownGeo.computeVertexNormals();
-  }
-
-  function addTree(x, z, scale = 1) {
-    const tree = new THREE.Group();
-    tree.position.set(x, 0, z);
-
-    const trunkH = 3.2 * scale;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.40 * scale, trunkH, 8), trunkMat);
-    trunk.position.y = trunkH / 2;
-    trunk.castShadow = true;
-    tree.add(trunk);
-
-    const matMain = leafMats[Math.floor(rng() * leafMats.length)];
-    const matAccent = leafMats[Math.floor(rng() * leafMats.length)];
-
-    const c1 = new THREE.Mesh(crownGeo, matMain);
-    c1.position.set(0, trunkH + 1.45 * scale, 0);
-    c1.scale.set(2.45 * scale, 2.05 * scale, 2.45 * scale);
-    c1.castShadow = true;
-
-    const c2 = new THREE.Mesh(crownGeo, matAccent);
-    c2.position.set(1.25 * scale, trunkH + 0.72 * scale, 0.75 * scale);
-    c2.scale.set(1.65 * scale, 1.4 * scale, 1.65 * scale);
-
-    const c3 = new THREE.Mesh(crownGeo, matAccent);
-    c3.position.set(-1.15 * scale, trunkH + 0.95 * scale, -0.55 * scale);
-    c3.scale.set(1.55 * scale, 1.35 * scale, 1.55 * scale);
-
-    const c4 = new THREE.Mesh(crownGeo, matMain);
-    c4.position.set(0.3 * scale, trunkH + 2.35 * scale, -0.4 * scale);
-    c4.scale.set(1.35 * scale, 1.25 * scale, 1.35 * scale);
-
-    tree.add(c1, c2, c3, c4);
-    group.add(tree);
-  }
-
-  // Place clusters cleanly around open gaps (skip straight behind camera z > 50, |x| < 18)
-  const treeSpots = [
-    // Behind bowler sight-screen flanks (left/right vista!)
-    [-12.5, -60.5, 1.35], [-17.5, -62.5, 1.15], [10.5, -60.0, 1.25], [33.5, -52.0, 1.4],
-    [37.0, -49.5, 1.1], [-39.0, -47.5, 1.3], [-42.5, -43.5, 1.15], [-47.5, -36.5, 1.35],
-    [45.5, -38.5, 1.35], [49.0, -33.0, 1.1],
-    // Outer ring framing east/west gaps
-    [-56.0, 29.5, 1.4], [-59.0, 35.0, 1.15], [56.0, 29.5, 1.45], [58.5, 34.5, 1.1],
-    [-43.0, 48.0, 1.25], [43.0, 48.0, 1.2],
+  const grassCount = 1600;
+  const bladeGeo = new THREE.ConeGeometry(0.018, 0.14, 3);
+  bladeGeo.translate(0, 0.07, 0);
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const grassMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
+  grassMesh.receiveShadow = true;
+  const grassColors = [
+    new THREE.Color(0x2d6428),
+    new THREE.Color(0x3a7a32),
+    new THREE.Color(0x4c8a3a),
+    new THREE.Color(0x245221),
+    new THREE.Color(0x5b8c3b),
   ];
-  treeSpots.forEach(([tx, tz, ts]) => addTree(tx, tz, ts));
-
-  // Extra distant warm trees around the horizon rim
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * Math.PI * 2 + 0.12;
-    // Keep camera corridor clear
-    if (Math.sin(a) > 0.85 && Math.abs(Math.cos(a)) < 0.35) continue;
-    const r = 74 + rng() * 14;
-    addTree(Math.cos(a) * r, Math.sin(a) * r, 1.35 + rng() * 0.75);
+  const grassData = [];
+  for (let i = 0; i < grassCount; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    let gx, gz;
+    if (i < 1300) {
+      // Dense border right along both edges of the pitch strip
+      gx = side * (PITCH.width * 0.5 + 0.01 + rng() * 1.15);
+      gz = (rng() - 0.5) * (PITCH.length + 1.8);
+    } else {
+      // Scattered tufts around behind bowler & batter creases
+      gx = (rng() - 0.5) * (PITCH.width + 2.8);
+      gz = side * (PITCH.length * 0.5 + 0.05 + rng() * 1.4);
+    }
+    const gScale = 0.65 + rng() * 0.85;
+    const gRotY = rng() * Math.PI * 2;
+    const gTilt = (rng() - 0.5) * 0.32;
+    grassData.push({ x: gx, z: gz, scale: gScale, rotY: gRotY, tilt: gTilt, phase: rng() * Math.PI * 2 });
+    dummy.position.set(gx, 0, gz);
+    dummy.rotation.set(gTilt, gRotY, 0);
+    dummy.scale.set(1, gScale, 1);
+    dummy.updateMatrix();
+    grassMesh.setMatrixAt(i, dummy.matrix);
+    grassMesh.setColorAt(i, grassColors[Math.floor(rng() * grassColors.length)]);
   }
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  group.add(grassMesh);
 
   // ---------------------------------------------------------------------------
-  // 10b. Floating golden-hour atmospheric motes / stadium pollen
+  // 10c. Night sky starfield & stadium floodlight pools (for Night mode)
+  // ---------------------------------------------------------------------------
+  const starCount = 480;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const theta = rng() * Math.PI * 2;
+    const phi = Math.acos(0.14 + rng() * 0.86); // upper sky dome only
+    const sr = 215;
+    starPos[i * 3 + 0] = sr * Math.sin(phi) * Math.cos(theta);
+    starPos[i * 3 + 1] = sr * Math.cos(phi);
+    starPos[i * 3 + 2] = sr * Math.sin(phi) * Math.sin(theta);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({
+    color: 0xeef4ff,
+    size: 1.4,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    fog: false,
+    sizeAttenuation: true,
+  });
+  const starPoints = new THREE.Points(starGeo, starMat);
+  starPoints.name = 'nightStars';
+  group.add(starPoints);
+
+  // Four elevated stadium floodlight pools (activated prominently in Night mode)
+  const floodLights = towerAngles.map((a) => {
+    const pl = new THREE.PointLight(0xfff1d6, 0, 145, 1.35);
+    pl.position.set(Math.cos(a) * (towerR - 8), 26, Math.sin(a) * (towerR - 8));
+    group.add(pl);
+    return pl;
+  });
+
+  // Collect references to floodlight halo sprites for dynamic opacity scaling
+  const floodHaloSprites = [];
+  group.traverse((obj) => {
+    if (obj.isSprite && obj !== sunHaloSprite && obj !== sunCoreSprite) {
+      floodHaloSprites.push(obj);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10d. Floating golden-hour atmospheric motes / stadium pollen
   // ---------------------------------------------------------------------------
   const moteCount = 160;
   const motePos = new Float32Array(moteCount * 3);
@@ -914,8 +851,121 @@ export function createStadium(scene, config) {
   group.add(motePoints);
 
   // ---------------------------------------------------------------------------
-  // 11. Animation state & public API
+  // 11. Animation state, Time-of-Day presets & public API
   // ---------------------------------------------------------------------------
+  const TIME_PRESETS = {
+    golden: {
+      skyTop: 0x1b4e8f,
+      skyMid: 0x5694cf,
+      skyHorizon: 0xf2c288,
+      sunGlow: 0xffe8b0,
+      sunColor: 0xffdaa0,
+      sunIntensity: 2.55,
+      sunPos: [34, 34, 22],
+      hemiSky: 0x8ab8e6,
+      hemiGround: 0x38572a,
+      hemiIntensity: 0.72,
+      rimColor: 0xffcb80,
+      rimIntensity: 0.72,
+      fogColor: 0xd9b892,
+      fogDensity: 0.0026,
+      sunSpriteOpacity: 0.48,
+      floodHaloOpacity: 0.42,
+      floodLightIntensity: 0,
+      starOpacity: 0.0,
+      moteColor: 0xffe8b8,
+      moteOpacity: 0.42,
+      exposure: 0.94,
+    },
+    day: {
+      skyTop: 0x1a5fb8,
+      skyMid: 0x5aa6e8,
+      skyHorizon: 0xcbe4f7,
+      sunGlow: 0xfff8e2,
+      sunColor: 0xfff4db,
+      sunIntensity: 2.85,
+      sunPos: [20, 52, 26],
+      hemiSky: 0xaad4ff,
+      hemiGround: 0x456e35,
+      hemiIntensity: 0.88,
+      rimColor: 0xcfe4ff,
+      rimIntensity: 0.45,
+      fogColor: 0xcce0f0,
+      fogDensity: 0.0018,
+      sunSpriteOpacity: 0.38,
+      floodHaloOpacity: 0.08,
+      floodLightIntensity: 0,
+      starOpacity: 0.0,
+      moteColor: 0xffffff,
+      moteOpacity: 0.20,
+      exposure: 0.92,
+    },
+    night: {
+      skyTop: 0x050a18,
+      skyMid: 0x0c1730,
+      skyHorizon: 0x1a2b4d,
+      sunGlow: 0x9ab8e8,
+      sunColor: 0xbcd0f2,
+      sunIntensity: 0.58,
+      sunPos: [-28, 38, -22],
+      hemiSky: 0x3b588c,
+      hemiGround: 0x182b18,
+      hemiIntensity: 0.42,
+      rimColor: 0xffd59e,
+      rimIntensity: 0.38,
+      fogColor: 0x0d182d,
+      fogDensity: 0.0038,
+      sunSpriteOpacity: 0.0,
+      floodHaloOpacity: 1.0,
+      floodLightIntensity: 210,
+      starOpacity: 0.88,
+      moteColor: 0xfff3d4,
+      moteOpacity: 0.34,
+      exposure: 1.05,
+    },
+  };
+
+  let currentTimeOfDay = 'golden';
+
+  function setTimeOfDay(mode = 'golden') {
+    const p = TIME_PRESETS[mode] || TIME_PRESETS.golden;
+    currentTimeOfDay = TIME_PRESETS[mode] ? mode : 'golden';
+
+    if (skyMat.uniforms) {
+      skyMat.uniforms.uTopColor.value.setHex(p.skyTop);
+      skyMat.uniforms.uMidColor.value.setHex(p.skyMid);
+      skyMat.uniforms.uHorizonColor.value.setHex(p.skyHorizon);
+      skyMat.uniforms.uSunColor.value.setHex(p.sunGlow);
+    }
+    sunLight.color.setHex(p.sunColor);
+    sunLight.intensity = p.sunIntensity;
+    sunLight.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
+    hemiLight.color.setHex(p.hemiSky);
+    hemiLight.groundColor.setHex(p.hemiGround);
+    hemiLight.intensity = p.hemiIntensity;
+    rimLight.color.setHex(p.rimColor);
+    rimLight.intensity = p.rimIntensity;
+
+    if (scene.fog) {
+      scene.fog.color.setHex(p.fogColor);
+      scene.fog.density = p.fogDensity;
+    }
+
+    sunHaloSprite.material.opacity = p.sunSpriteOpacity;
+    sunCoreSprite.material.opacity = p.sunSpriteOpacity * 1.1;
+    floodHaloSprites.forEach((s) => {
+      s.material.opacity = p.floodHaloOpacity;
+    });
+    floodLights.forEach((fl) => {
+      fl.intensity = p.floodLightIntensity;
+    });
+    starMat.opacity = p.starOpacity;
+    moteMat.color.setHex(p.moteColor);
+    moteMat.opacity = p.moteOpacity;
+
+    return p;
+  }
+
   let cheerEnergy = 0;
   let ropePulseEnergy = 0;
   let lastScoreboardSignature = '';
@@ -946,6 +996,18 @@ export function createStadium(scene, config) {
     if (skyMat.uniforms?.uTime) {
       skyMat.uniforms.uTime.value = elapsed;
     }
+
+    // Gentle breeze sway on foreground 3D grass blades
+    for (let i = 0; i < grassCount; i += 2) {
+      const g = grassData[i];
+      const sway = g.tilt + Math.sin(elapsed * 1.9 + g.phase) * 0.08;
+      dummy.position.set(g.x, 0, g.z);
+      dummy.rotation.set(sway, g.rotY, Math.cos(elapsed * 1.4 + g.phase) * 0.04);
+      dummy.scale.set(1, g.scale, 1);
+      dummy.updateMatrix();
+      grassMesh.setMatrixAt(i, dummy.matrix);
+    }
+    grassMesh.instanceMatrix.needsUpdate = true;
 
     // Gentle drift of sunlit dust motes across pitch
     motePoints.rotation.y = elapsed * 0.015;
@@ -989,27 +1051,32 @@ export function createStadium(scene, config) {
       f.mesh.rotation.y = f.baseRotY + Math.sin(elapsed * 3.8 * windBoost + f.phase) * 0.28;
     }
 
-    // Animate crowd: gentle idle bob + Mexican wave + wild jumping cheer!
-    const jumpFactor = cheerEnergy;
-    for (let i = 0; i < crowdCount; i++) {
-      const c = crowdData[i];
-      const idleBob = Math.sin(elapsed * c.freq + c.phase) * 0.045;
-      const cheerBounce = jumpFactor > 0.01
-        ? Math.abs(Math.sin(elapsed * (7.5 + c.freq) + c.phase + c.waveAngle * 2.0)) * 0.44 * jumpFactor * c.cheerAmp
-        : 0;
-      const sway = jumpFactor > 0.01
-        ? Math.sin(elapsed * 9.0 + c.phase) * 0.14 * jumpFactor
-        : Math.sin(elapsed * 1.2 + c.phase) * 0.025;
+    // Subtle LED mid-tier ribbon shimmer when crowd roars
+    ribbonMat.emissiveIntensity = 0.52 + Math.min(0.65, cheerEnergy * 0.35) + Math.sin(elapsed * 4.0) * 0.04;
 
-      dummy.position.set(c.x, c.y + idleBob + cheerBounce, c.z);
-      dummy.rotation.set(0, c.rotY, sway);
-      dummy.scale.setScalar(c.scale);
-      dummy.updateMatrix();
-      crowdBodies.setMatrixAt(i, dummy.matrix);
-      crowdHeads.setMatrixAt(i, dummy.matrix);
+    // Animate crowd: only when instanced crowd exists
+    if (crowdCount > 0) {
+      const jumpFactor = cheerEnergy;
+      for (let i = 0; i < crowdCount; i++) {
+        const c = crowdData[i];
+        const idleBob = Math.sin(elapsed * c.freq + c.phase) * 0.045;
+        const cheerBounce = jumpFactor > 0.01
+          ? Math.abs(Math.sin(elapsed * (7.5 + c.freq) + c.phase + c.waveAngle * 2.0)) * 0.44 * jumpFactor * c.cheerAmp
+          : 0;
+        const sway = jumpFactor > 0.01
+          ? Math.sin(elapsed * 9.0 + c.phase) * 0.14 * jumpFactor
+          : Math.sin(elapsed * 1.2 + c.phase) * 0.025;
+
+        dummy.position.set(c.x, c.y + idleBob + cheerBounce, c.z);
+        dummy.rotation.set(0, c.rotY, sway);
+        dummy.scale.setScalar(c.scale);
+        dummy.updateMatrix();
+        crowdBodies.setMatrixAt(i, dummy.matrix);
+        crowdHeads.setMatrixAt(i, dummy.matrix);
+      }
+      crowdBodies.instanceMatrix.needsUpdate = true;
+      crowdHeads.instanceMatrix.needsUpdate = true;
     }
-    crowdBodies.instanceMatrix.needsUpdate = true;
-    crowdHeads.instanceMatrix.needsUpdate = true;
   }
 
   function reset() {
@@ -1028,6 +1095,8 @@ export function createStadium(scene, config) {
     update,
     triggerCrowdCheer,
     updateScoreboard,
+    setTimeOfDay,
+    getTimeOfDay: () => currentTimeOfDay,
     reset,
   };
 }

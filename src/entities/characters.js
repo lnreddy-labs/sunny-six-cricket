@@ -330,15 +330,39 @@ function createHumanoidRig(opts) {
     shadowRadius = 0.42,
   } = opts;
 
-  const jerseyMat = stdMat(jersey, 0.64, 0.04);
-  const accentMat = stdMat(accent, 0.52, 0.08);
-  const trouserMat = stdMat(trousers, 0.72, 0.02);
-  const skinMat = stdMat(skin, 0.56, 0.02);
-  const shoeMat = stdMat(shoes, 0.52, 0.08);
-  const shoeAccentMat = stdMat(shoeAccent, 0.48, 0.1);
-  const eyeMat = stdMat(0x131b26, 0.4, 0.1);
-  const gloveMat = gloves ? stdMat(gloves.color, 0.54, 0.05) : null;
-  const gloveAccentMat = gloves ? stdMat(gloves.accent || accent, 0.48, 0.08) : null;
+  const jerseyMat = new THREE.MeshPhysicalMaterial({
+    color: jersey,
+    roughness: 0.76,
+    metalness: 0.02,
+    sheen: 0.48,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(jersey).offsetHSL(0, 0, 0.14),
+  });
+  const accentMat = new THREE.MeshPhysicalMaterial({
+    color: accent,
+    roughness: 0.62,
+    metalness: 0.08,
+    sheen: 0.35,
+  });
+  const trouserMat = new THREE.MeshPhysicalMaterial({
+    color: trousers,
+    roughness: 0.82,
+    metalness: 0.0,
+    sheen: 0.25,
+    sheenRoughness: 0.8,
+  });
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    color: skin,
+    roughness: 0.54,
+    metalness: 0.0,
+    sheen: 0.18,
+    sheenColor: new THREE.Color(0xffc9a8),
+  });
+  const shoeMat = stdMat(shoes, 0.46, 0.08);
+  const shoeAccentMat = stdMat(shoeAccent, 0.42, 0.12);
+  const eyeMat = stdMat(0x131b26, 0.32, 0.12);
+  const gloveMat = gloves ? stdMat(gloves.color, 0.50, 0.04) : null;
+  const gloveAccentMat = gloves ? stdMat(gloves.accent || accent, 0.44, 0.08) : null;
 
   const root = new THREE.Group();
   root.scale.setScalar(scale);
@@ -352,21 +376,24 @@ function createHumanoidRig(opts) {
   hips.position.y = 0.84;
   root.add(hips);
 
+  // Sculpted rounded athletic pelvis (elliptical cylinder)
   const pelvis = new THREE.Mesh(
-    new THREE.BoxGeometry(0.35 * build, 0.18, 0.23),
+    new THREE.CylinderGeometry(0.185 * build, 0.165 * build, 0.20, 14),
     trouserMat
   );
+  pelvis.scale.set(1.06, 1, 0.68);
   pelvis.position.y = 0.01;
   pelvis.castShadow = true;
   pelvis.receiveShadow = true;
   hips.add(pelvis);
 
-  // Belt accent
+  // Rounded belt band
   const belt = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36 * build, 0.045, 0.24),
+    new THREE.CylinderGeometry(0.19 * build, 0.19 * build, 0.042, 14),
     accentMat
   );
-  belt.position.y = 0.085;
+  belt.scale.set(1.06, 1, 0.70);
+  belt.position.y = 0.095;
   hips.add(belt);
 
   // Torso pivot
@@ -374,33 +401,38 @@ function createHumanoidRig(opts) {
   torso.position.y = 0.11;
   hips.add(torso);
 
+  // Sculpted V-taper athletic chest/waist (elliptical tapered cylinder)
   const chest = new THREE.Mesh(
-    new THREE.BoxGeometry(0.41 * build, 0.48, 0.25),
+    new THREE.CylinderGeometry(0.225 * build, 0.175 * build, 0.48, 16),
     jerseyMat
   );
+  chest.scale.set(1.08, 1, 0.66);
   chest.position.y = 0.25;
   chest.castShadow = true;
   chest.receiveShadow = true;
   torso.add(chest);
 
-  // Sporty rounded upper shoulder yoke
+  // Smooth rounded shoulder yoke draping cleanly across upper chest
   const yoke = new THREE.Mesh(
-    new THREE.BoxGeometry(0.44 * build, 0.13, 0.265),
+    new THREE.CylinderGeometry(0.23 * build, 0.228 * build, 0.125, 16),
     accentMat
   );
+  yoke.scale.set(1.09, 1, 0.68);
   yoke.position.y = 0.43;
   yoke.castShadow = true;
   torso.add(yoke);
 
-  // Crisp chest stripe (+Z front) & back number patch (-Z back)
+  // Wrap-around athletic chest stripe
   const frontStripe = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36 * build, 0.08, 0.268),
+    new THREE.CylinderGeometry(0.205 * build, 0.196 * build, 0.075, 16),
     accentMat
   );
-  frontStripe.position.y = 0.27;
+  frontStripe.scale.set(1.09, 1, 0.68);
+  frontStripe.position.y = 0.26;
   torso.add(frontStripe);
 
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.075, 10), accentMat);
+  // Soft polo collar
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.118, 0.075, 14), accentMat);
   collar.position.y = 0.50;
   torso.add(collar);
 
@@ -409,15 +441,28 @@ function createHumanoidRig(opts) {
   head.position.y = 0.55;
   torso.add(head);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.082, 0.11, 8), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, 0.115, 12), skinMat);
   neck.position.y = 0.02;
   head.add(neck);
 
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.182, 12, 10), skinMat);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.182, 18, 14), skinMat);
   skull.position.y = 0.18;
-  skull.scale.set(0.96, 1.04, 0.98);
+  skull.scale.set(0.95, 1.05, 0.99);
   skull.castShadow = true;
   head.add(skull);
+
+  // Subtle sculpted nose & ears for close-up silhouette realism
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), skinMat);
+  nose.scale.set(0.75, 1.15, 1.35);
+  nose.position.set(0, 0.165, 0.178);
+  head.add(nose);
+
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), skinMat);
+    ear.scale.set(0.5, 1.15, 0.78);
+    ear.position.set(side * 0.172, 0.175, 0.01);
+    head.add(ear);
+  }
 
   // Simple expressive eyes (+Z face)
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.02, 7, 6), eyeMat);
