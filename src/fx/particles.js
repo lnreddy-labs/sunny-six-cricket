@@ -232,6 +232,25 @@ export function createParticleSystem(scene, config = {}) {
   });
   const woodPool = createPool(64, woodGeo, woodMat);
 
+  // 5. Stadium Fireworks (luminous HDR skyburst streaks that catch bloom)
+  const fireworkGeo = new THREE.OctahedronGeometry(0.16, 0);
+  fireworkGeo.scale(0.55, 2.8, 0.55);
+  const fireworkMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const fireworkPool = createPool(260, fireworkGeo, fireworkMat);
+
+  const fireworkPalettes = [
+    [new THREE.Color(1.9, 1.45, 0.35), new THREE.Color(2.0, 1.85, 0.85), new THREE.Color(1.9, 0.72, 0.2)],
+    [new THREE.Color(0.35, 1.65, 2.0), new THREE.Color(1.7, 1.95, 2.0), new THREE.Color(0.25, 1.85, 1.2)],
+    [new THREE.Color(2.0, 0.45, 0.55), new THREE.Color(2.0, 1.45, 0.4), new THREE.Color(1.95, 1.85, 1.9)],
+    [new THREE.Color(0.4, 1.95, 1.15), new THREE.Color(1.9, 1.75, 0.45), new THREE.Color(1.8, 2.0, 1.85)],
+  ];
+
   // Crisp expanding impact ring for sweet-spot bat hits
   const ringGeo = new THREE.RingGeometry(0.18, 0.34, 24);
   const ringMat = new THREE.MeshBasicMaterial({
@@ -958,6 +977,95 @@ export function createParticleSystem(scene, config = {}) {
     }
   }
 
+  function emitFireworks(burstCount = 3) {
+    const count = clamp(Math.round(burstCount), 1, 6);
+    for (let b = 0; b < count; b++) {
+      // Spread bursts around the forward stadium sky above the stands
+      const arcAngle = randRange(-1.18, 1.18);
+      const radius = randRange(46, 58);
+      const bx = Math.sin(arcAngle) * radius;
+      const by = randRange(21, 32);
+      const bz = -Math.cos(arcAngle) * radius;
+      const pal = fireworkPalettes[(Math.random() * fireworkPalettes.length) | 0];
+      const sparksPerBurst = 44;
+
+      for (let i = 0; i < sparksPerBurst; i++) {
+        const theta = randRange(0, Math.PI * 2);
+        const phi = Math.acos(randRange(-1, 1));
+        const spd = randRange(7.5, 19.5);
+        const sinP = Math.sin(phi);
+        spawnFromPool(fireworkPool, {
+          x: bx + randRange(-0.4, 0.4),
+          y: by + randRange(-0.4, 0.4),
+          z: bz + randRange(-0.4, 0.4),
+          vx: Math.cos(theta) * sinP * spd,
+          vy: Math.cos(phi) * spd + 2.8,
+          vz: Math.sin(theta) * sinP * spd,
+          scale: randRange(1.0, 2.2),
+          life: randRange(0.95, 1.65),
+          gravity: 7.4,
+          drag: 1.55,
+          color: pal[i % pal.length],
+        });
+      }
+    }
+  }
+
+  function stepFireworks(dt) {
+    let any = false;
+    for (let i = 0; i < fireworkPool.max; i++) {
+      if (!fireworkPool.active[i]) continue;
+      any = true;
+      fireworkPool.age[i] += dt;
+      const t = fireworkPool.age[i] / fireworkPool.life[i];
+      if (t >= 1) {
+        fireworkPool.active[i] = 0;
+        _pos.set(0, -100, 0);
+        _quat.identity();
+        _matrix.compose(_pos, _quat, _hideScale);
+        fireworkPool.mesh.setMatrixAt(i, _matrix);
+        fireworkPool.matrixDirty = true;
+        continue;
+      }
+
+      const d = Math.exp(-fireworkPool.drag[i] * dt);
+      fireworkPool.vx[i] *= d;
+      fireworkPool.vy[i] = fireworkPool.vy[i] * d - fireworkPool.gravity[i] * dt;
+      fireworkPool.vz[i] *= d;
+
+      fireworkPool.px[i] += fireworkPool.vx[i] * dt;
+      fireworkPool.py[i] += fireworkPool.vy[i] * dt;
+      fireworkPool.pz[i] += fireworkPool.vz[i] * dt;
+
+      _dir.set(fireworkPool.vx[i], fireworkPool.vy[i], fireworkPool.vz[i]);
+      const speed = _dir.length();
+      if (speed > 0.05) {
+        _dir.multiplyScalar(1 / speed);
+        _quat.setFromUnitVectors(_up, _dir);
+      } else {
+        _quat.identity();
+      }
+
+      const twinkle = 0.72 + 0.28 * Math.sin(clock * 28 + fireworkPool.phase[i]);
+      const fade = (1 - t) * (1 - t * 0.45) * twinkle;
+      const stretch = clamp(0.8 + speed * 0.16, 0.7, 3.2);
+      const s = fireworkPool.baseScale[i] * Math.max(0.001, fade);
+
+      _pos.set(fireworkPool.px[i], fireworkPool.py[i], fireworkPool.pz[i]);
+      _scale.set(s * 0.75, s * stretch, s * 0.75);
+      _matrix.compose(_pos, _quat, _scale);
+      fireworkPool.mesh.setMatrixAt(i, _matrix);
+    }
+    if (any || fireworkPool.matrixDirty) {
+      fireworkPool.mesh.instanceMatrix.needsUpdate = true;
+      fireworkPool.matrixDirty = false;
+    }
+    if (fireworkPool.colorDirty && fireworkPool.mesh.instanceColor) {
+      fireworkPool.mesh.instanceColor.needsUpdate = true;
+      fireworkPool.colorDirty = false;
+    }
+  }
+
   function lerpScalar(a, b, t) {
     return a + (b - a) * t;
   }
@@ -972,6 +1080,7 @@ export function createParticleSystem(scene, config = {}) {
     stepSparks(safeDt);
     stepConfetti(safeDt, clock);
     stepWood(safeDt);
+    stepFireworks(safeDt);
 
     if (impactRing.visible) {
       ringAge += safeDt;
@@ -1000,6 +1109,7 @@ export function createParticleSystem(scene, config = {}) {
     clearPool(sparkPool);
     clearPool(confettiPool);
     clearPool(woodPool);
+    clearPool(fireworkPool);
     clearTrail();
     impactRing.visible = false;
   }
@@ -1009,6 +1119,7 @@ export function createParticleSystem(scene, config = {}) {
     emitHitSparks,
     emitConfetti,
     emitWoodSplinters,
+    emitFireworks,
     updateTrail,
     clearTrail,
     update,

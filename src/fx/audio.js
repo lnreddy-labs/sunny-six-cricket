@@ -615,6 +615,149 @@ export function createAudioEngine() {
     spawnNoiseBurst(now, 0.012, 'bandpass', 6800 * jitter, 2.6, 0.14);
   }
 
+  function playComboStinger(comboLevel = 2) {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    // Ascending major pentatonic scale for escalating dopamine feedback
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+    const idx = Math.max(0, Math.min(scale.length - 1, Math.round(comboLevel) - 1));
+    const baseFreq = scale[idx];
+
+    const notes = [
+      { f: baseFreq, t: 0, d: 0.19, g: 0.15 },
+      { f: baseFreq * 1.5, t: 0.055, d: 0.24, g: 0.11 },
+    ];
+    for (const n of notes) {
+      const start = now + n.t;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.f, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(n.g, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + n.d);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(start);
+      osc.stop(start + n.d + 0.02);
+    }
+  }
+
+  function playBullseyeDing() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    // Sparkling golden arpeggio chord (C6 - E6 - G6 - C7)
+    const freqs = [1046.5, 1318.51, 1567.98, 2093.0];
+    freqs.forEach((freq, i) => {
+      const start = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.14 - i * 0.015, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.36);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(start);
+      osc.stop(start + 0.38);
+    });
+  }
+
+  function playBlazeActivate() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    // Fiery upward whoosh
+    spawnNoiseBurst(now, 0.38, 'bandpass', 320, 1.4, 0.28, 2600);
+    // Heroic rising synth power chord (C4 - G4 - C5 - E5)
+    const chord = [261.63, 392.0, 523.25, 659.25];
+    chord.forEach((f, i) => {
+      const start = now + 0.05 + i * 0.035;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * 0.94, start);
+      osc.frequency.exponentialRampToValueAtTime(f, start + 0.14);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(600, start);
+      filter.frequency.exponentialRampToValueAtTime(3200, start + 0.24);
+      filter.frequency.exponentialRampToValueAtTime(900, start + 0.72);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.12, start + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.75);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+      osc.start(start);
+      osc.stop(start + 0.78);
+    });
+  }
+
+  function playFireworkBurst(count = 2) {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    const bursts = Math.max(1, Math.min(4, Math.round(count)));
+    for (let b = 0; b < bursts; b++) {
+      const t = now + b * 0.24 + Math.random() * 0.08;
+      // Distant booming shell pop
+      const boom = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boom.type = 'sine';
+      boom.frequency.setValueAtTime(118 + Math.random() * 25, t);
+      boom.frequency.exponentialRampToValueAtTime(36, t + 0.22);
+      boomGain.gain.setValueAtTime(0.0001, t);
+      boomGain.gain.linearRampToValueAtTime(0.28, t + 0.008);
+      boomGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      boom.connect(boomGain);
+      boomGain.connect(masterGain);
+      boom.start(t);
+      boom.stop(t + 0.28);
+
+      // Sparkling crackle scatter
+      for (let c = 0; c < 6; c++) {
+        const ct = t + 0.06 + Math.random() * 0.36;
+        spawnNoiseBurst(ct, 0.028, 'bandpass', 3200 + Math.random() * 3400, 3.6, 0.075);
+      }
+    }
+  }
+
+  function playVictoryFanfare() {
+    if (!ready()) return;
+    const now = ctx.currentTime;
+    const notes = [
+      { f: 523.25, t: 0.0, d: 0.18 },
+      { f: 659.25, t: 0.12, d: 0.18 },
+      { f: 783.99, t: 0.24, d: 0.22 },
+      { f: 1046.5, t: 0.38, d: 0.65 },
+    ];
+    for (const n of notes) {
+      const start = now + n.t;
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      oscA.type = 'sawtooth';
+      oscB.type = 'triangle';
+      oscA.frequency.setValueAtTime(n.f, start);
+      oscB.frequency.setValueAtTime(n.f * 0.5, start);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2800, start);
+      filter.frequency.exponentialRampToValueAtTime(1100, start + n.d);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.18, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + n.d);
+      oscA.connect(filter);
+      oscB.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+      oscA.start(start);
+      oscB.start(start);
+      oscA.stop(start + n.d + 0.04);
+      oscB.stop(start + n.d + 0.04);
+    }
+  }
+
   return {
     unlock,
     setMuted,
@@ -629,5 +772,10 @@ export function createAudioEngine() {
     playStadiumHorn,
     playGloveThwack,
     playEdgeSnick,
+    playComboStinger,
+    playBullseyeDing,
+    playBlazeActivate,
+    playFireworkBurst,
+    playVictoryFanfare,
   };
 }

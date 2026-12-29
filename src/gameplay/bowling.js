@@ -178,13 +178,18 @@ export function createBowlingController(scene, config, ballSystem) {
   let currentColor = new THREE.Color('#ff4d4f');
 
   function pickDeliveryType(state) {
-    const isPro = state?.difficulty === 'pro';
+    const diffKey = state?.difficulty && config.DIFFICULTY?.[state.difficulty] ? state.difficulty : 'chill';
     const isFree = state?.mode === 'free';
+    const isSurvivalHot = state?.mode === 'survival' && (state?.score || 0) >= 30;
 
     let pool;
     if (isFree) {
       pool = ['FAST', 'FAST', 'SWING', 'SPIN', 'BOUNCER', 'YORKER'];
-    } else if (isPro) {
+    } else if (diffKey === 'rookie') {
+      pool = ['FAST', 'FAST', 'FAST', 'FAST', 'SWING', 'SWING', 'SPIN'];
+    } else if (diffKey === 'legend' || isSurvivalHot) {
+      pool = ['FAST', 'SWING', 'SWING', 'SPIN', 'SPIN', 'BOUNCER', 'BOUNCER', 'YORKER', 'YORKER'];
+    } else if (diffKey === 'pro') {
       pool = ['FAST', 'SWING', 'SWING', 'SPIN', 'SPIN', 'BOUNCER', 'BOUNCER', 'YORKER'];
     } else {
       pool = ['FAST', 'FAST', 'FAST', 'SWING', 'SWING', 'SPIN', 'BOUNCER', 'YORKER'];
@@ -198,11 +203,17 @@ export function createBowlingController(scene, config, ballSystem) {
   }
 
   function planDelivery(state) {
-    const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
+    const diffKey = state?.difficulty && config.DIFFICULTY?.[state.difficulty] ? state.difficulty : 'chill';
     const diffCfg = config.DIFFICULTY?.[diffKey] ?? { speedScale: 1, swingScale: 1 };
     const spec = pickDeliveryType(state);
 
-    const isPro = diffKey === 'pro';
+    const isHardDiff = diffKey === 'pro' || diffKey === 'legend';
+    const survivalHeat = state?.mode === 'survival'
+      ? Math.min(0.14, Math.floor((state?.score || 0) / 18) * 0.025)
+      : 0;
+    const effectiveSpeedScale = diffCfg.speedScale + survivalHeat;
+    const effectiveSwingScale = diffCfg.swingScale + survivalHeat * 1.4;
+
     const releaseZ = config.PITCH.bowlerReleaseZ;
     // Right-arm over-the-wicket release slightly outside bowler's body
     const releasePos = new THREE.Vector3(
@@ -214,15 +225,15 @@ export function createBowlingController(scene, config, ballSystem) {
     const targetBounceZ = randRange(spec.bounceZRange[0], spec.bounceZRange[1]);
 
     // Aim mostly at stumps / fair hittable off-stump corridor
-    const stumpSpread = isPro ? 0.34 : 0.22;
+    const stumpSpread = diffKey === 'legend' ? 0.38 : isHardDiff ? 0.32 : diffKey === 'rookie' ? 0.16 : 0.22;
     const targetStumpX = randRange(-stumpSpread * 0.75, stumpSpread * 1.15);
 
-    // Base Z speed adjusted subtly by difficulty
-    const baseVz = randRange(spec.flightVzRange[0], spec.flightVzRange[1]) * (0.94 + (diffCfg.speedScale - 0.88) * 0.45);
+    // Base Z speed adjusted cleanly across all 4 difficulty tiers
+    const baseVz = randRange(spec.flightVzRange[0], spec.flightVzRange[1]) * (0.94 + (effectiveSpeedScale - 0.88) * 0.48);
     const flightVz = THREE.MathUtils.clamp(
       baseVz,
-      spec.type === 'SPIN' ? 13.8 : 16.8,
-      spec.type === 'SPIN' ? 17.4 : 23.8
+      spec.type === 'SPIN' ? 12.6 : 15.2,
+      spec.type === 'SPIN' ? 18.6 : 25.4
     );
     const distToBounce = targetBounceZ - releasePos.z;
     const timeToBounce = distToBounce / flightVz;
@@ -237,21 +248,21 @@ export function createBowlingController(scene, config, ballSystem) {
     if (spec.type === 'SWING') {
       const dir = Math.random() < 0.5 ? 1 : -1;
       label = dir > 0 ? 'OUTSWING' : 'INSWING';
-      swingAccelX = dir * randRange(3.2, 4.9) * diffCfg.swingScale;
-      spinTurnVelX = dir * randRange(0.25, 0.6) * diffCfg.swingScale;
+      swingAccelX = dir * randRange(3.2, 4.9) * effectiveSwingScale;
+      spinTurnVelX = dir * randRange(0.25, 0.6) * effectiveSwingScale;
     } else if (spec.type === 'SPIN') {
       const dir = Math.random() < 0.5 ? -1 : 1;
       label = dir < 0 ? 'OFF SPIN' : 'LEG SPIN';
-      swingAccelX = -dir * randRange(0.6, 1.3) * diffCfg.swingScale;
-      spinTurnVelX = dir * randRange(3.2, 4.8) * diffCfg.swingScale;
+      swingAccelX = -dir * randRange(0.6, 1.3) * effectiveSwingScale;
+      spinTurnVelX = dir * randRange(3.2, 4.8) * effectiveSwingScale;
     } else if (spec.type === 'FAST') {
-      swingAccelX = randRange(-0.5, 0.5) * diffCfg.swingScale;
-      spinTurnVelX = randRange(-0.4, 0.4) * diffCfg.swingScale;
+      swingAccelX = randRange(-0.5, 0.5) * effectiveSwingScale;
+      spinTurnVelX = randRange(-0.4, 0.4) * effectiveSwingScale;
     } else if (spec.type === 'BOUNCER') {
-      swingAccelX = randRange(-0.35, 0.35) * diffCfg.swingScale;
+      swingAccelX = randRange(-0.35, 0.35) * effectiveSwingScale;
       extraBackspin = 7.0; // Extra lively bounce kick via physics.js
     } else if (spec.type === 'YORKER') {
-      swingAccelX = randRange(-1.0, 1.0) * diffCfg.swingScale;
+      swingAccelX = randRange(-1.0, 1.0) * effectiveSwingScale;
     }
 
     // Back-calculate targetBounceX so after spinTurnVelX the ball arrives near targetStumpX
@@ -275,7 +286,7 @@ export function createBowlingController(scene, config, ballSystem) {
 
     // Ensure ball bounces through a clean playable height on bouncers vs yorkers
     const spinVec = new THREE.Vector3(extraBackspin, swingAccelX, spinTurnVelX);
-    const speedKph = Math.round(randRange(spec.speedRange[0], spec.speedRange[1]) * (0.94 + (diffCfg.speedScale - 0.88) * 0.35));
+    const speedKph = Math.round(randRange(spec.speedRange[0], spec.speedRange[1]) * (0.94 + (effectiveSpeedScale - 0.88) * 0.35));
 
     return {
       type: spec.type,
@@ -290,7 +301,7 @@ export function createBowlingController(scene, config, ballSystem) {
       releasePos,
       initialVel,
       spinVec,
-      runupDuration: spec.runupDuration / (0.96 + (diffCfg.speedScale - 1) * 0.25),
+      runupDuration: spec.runupDuration / (0.96 + (effectiveSpeedScale - 1) * 0.25),
     };
   }
 

@@ -125,6 +125,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
     if (currDist >= boundaryRadius || (prevDist < boundaryRadius && currDist >= boundaryRadius)) {
       ballState.active = false;
       const peakHeight = ballState.peakHeight ?? ballState.maxHeight ?? 0;
+      const crossingAngle = Math.atan2(ballState.pos.x, -ballState.pos.z);
       if (ballState.bounceCount === 0) {
         return {
           resolved: true,
@@ -133,6 +134,7 @@ export function createFieldingController(config, fielders = [], keeper = null) {
           label: 'SIX!',
           isBoundary: true,
           peakHeight,
+          crossingAngle,
         };
       }
       return {
@@ -142,11 +144,12 @@ export function createFieldingController(config, fielders = [], keeper = null) {
         label: 'FOUR!',
         isBoundary: true,
         peakHeight,
+        crossingAngle,
       };
     }
 
     // 2. Choose nearest chasers using predicted intercept position
-    const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
+    const diffKey = state?.difficulty && config.DIFFICULTY?.[state.difficulty] ? state.difficulty : 'chill';
     const fielderSpeedScale = config.DIFFICULTY?.[diffKey]?.fielderSpeedScale ?? 1.0;
     const sprintSpeed = 7.45 * fielderSpeedScale;
     const backupSpeed = 5.9 * fielderSpeedScale;

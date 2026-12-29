@@ -304,6 +304,111 @@ export function createStadium(scene, config) {
   });
 
   // ---------------------------------------------------------------------------
+  // 4b. Competitive 2X Bonus Zone Arc on the Boundary (skill-aim dopamine target)
+  // ---------------------------------------------------------------------------
+  const bonusZoneGroup = new THREE.Group();
+  bonusZoneGroup.name = 'bonusZone';
+  const bonusHalfArc = config.BONUS_ZONE?.halfWidthRad ?? 0.28;
+  const bonusArcSpan = bonusHalfArc * 2;
+
+  // Glowing golden turf sector strip inside the boundary rope (centered along -Z)
+  const bonusTurfGeo = new THREE.RingGeometry(
+    ropeRadius - 5.2,
+    ropeRadius - 0.15,
+    28,
+    1,
+    Math.PI * 0.5 - bonusHalfArc,
+    bonusArcSpan
+  );
+  bonusTurfGeo.rotateX(-Math.PI / 2);
+  const bonusTurfMat = new THREE.MeshBasicMaterial({
+    color: 0xffd43b,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+  });
+  const bonusTurfMesh = new THREE.Mesh(bonusTurfGeo, bonusTurfMat);
+  bonusTurfMesh.position.y = 0.032;
+  bonusTurfMesh.renderOrder = 3;
+  bonusZoneGroup.add(bonusTurfMesh);
+
+  // Raised holographic vertical energy wall right along the boundary cushion
+  const bonusWallGeo = new THREE.CylinderGeometry(
+    ropeRadius + 0.05,
+    ropeRadius + 0.05,
+    2.4,
+    28,
+    1,
+    true,
+    Math.PI - bonusHalfArc,
+    bonusArcSpan
+  );
+  const bonusWallMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uFlash: { value: 0 },
+      uColorA: { value: new THREE.Color(0xffb703) },
+      uColorB: { value: new THREE.Color(0xfff3a8) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uFlash;
+      uniform vec3 uColorA;
+      uniform vec3 uColorB;
+      varying vec2 vUv;
+      void main() {
+        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float vertFade = pow(1.0 - vUv.y, 1.65);
+        float scan = 0.72 + 0.28 * sin(vUv.x * 24.0 - uTime * 5.0);
+        float chev = 0.85 + 0.15 * sin(vUv.y * 14.0 - uTime * 8.0);
+        vec3 col = mix(uColorA, uColorB, (1.0 - vUv.y) * 0.65 + uFlash * 0.5);
+        float alpha = edgeFade * vertFade * scan * chev * (0.58 + uFlash * 0.42);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col * (1.25 + uFlash * 1.1), alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const bonusWallMesh = new THREE.Mesh(bonusWallGeo, bonusWallMat);
+  bonusWallMesh.position.y = 1.25;
+  bonusWallMesh.renderOrder = 5;
+  bonusZoneGroup.add(bonusWallMesh);
+
+  // Two luminous beacon pillars marking the left & right edges of the 2X zone
+  const beaconGeo = new THREE.CylinderGeometry(0.16, 0.24, 3.1, 10);
+  const beaconMat = new THREE.MeshBasicMaterial({
+    color: 0xffe066,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (const side of [-1, 1]) {
+    const ang = side * bonusHalfArc;
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.set(Math.sin(ang) * ropeRadius, 1.55, -Math.cos(ang) * ropeRadius);
+    bonusZoneGroup.add(beacon);
+  }
+
+  bonusZoneGroup.visible = false;
+  group.add(bonusZoneGroup);
+
+  // ---------------------------------------------------------------------------
   // 5. Perimeter advertising boards (open gaps behind both sight-screens)
   // ---------------------------------------------------------------------------
   const adRadius = outfieldRadius - 0.1;
@@ -1304,7 +1409,25 @@ export function createStadium(scene, config) {
   let cheerEnergy = 0;
   let ropePulseEnergy = 0;
   let flashBurstEnergy = 0;
+  let bonusFlashEnergy = 0;
+  let blazeVisualActive = false;
   let lastScoreboardSignature = '';
+
+  function setBonusZone(centerAngle = 0, active = true) {
+    bonusZoneGroup.visible = Boolean(active);
+    // Negative rotation around Y aligns +angle with +X (off-side right when facing -Z)
+    bonusZoneGroup.rotation.y = -centerAngle;
+  }
+
+  function flashBonusZone() {
+    bonusFlashEnergy = 1.6;
+    ropePulseEnergy = Math.max(ropePulseEnergy, 1.8);
+    flashBurstEnergy = Math.max(flashBurstEnergy, 2.0);
+  }
+
+  function setBlazeVisual(active) {
+    blazeVisualActive = Boolean(active);
+  }
 
   function triggerCrowdCheer(intensity = 1.0) {
     cheerEnergy = Math.min(2.4, Math.max(cheerEnergy, intensity));
@@ -1326,7 +1449,7 @@ export function createStadium(scene, config) {
     const overSig = Array.isArray(state.currentOverHistory)
       ? state.currentOverHistory.map((e) => (typeof e === 'object' && e ? (e.label ?? e.runs ?? '0') : e)).join(',')
       : '';
-    const sig = `${state.score}|${state.wickets}|${state.ballsBowled}|${state.totalBalls}|${state.target}|${state.mode}|${overSig}`;
+    const sig = `${state.score}|${state.wickets}|${state.ballsBowled}|${state.totalBalls}|${state.target}|${state.mode}|${state.blazeBallsLeft || 0}|${overSig}`;
     if (sig === lastScoreboardSignature) return;
     lastScoreboardSignature = sig;
     scoreboard.draw(state);
@@ -1345,6 +1468,18 @@ export function createStadium(scene, config) {
     motePoints.rotation.y = elapsed * 0.015;
     motePoints.position.y = Math.sin(elapsed * 0.4) * 0.25;
 
+    // Animate 3D Bonus Zone holographic arc
+    if (bonusZoneGroup.visible) {
+      bonusWallMat.uniforms.uTime.value = elapsed;
+      if (bonusFlashEnergy > 0.001) {
+        bonusFlashEnergy = Math.max(0, bonusFlashEnergy - dt * 1.35);
+      }
+      bonusWallMat.uniforms.uFlash.value = bonusFlashEnergy;
+      const bPulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
+      bonusTurfMat.opacity = 0.24 + bPulse * 0.16 + Math.min(0.4, bonusFlashEnergy * 0.35);
+      beaconMat.opacity = 0.62 + bPulse * 0.32;
+    }
+
     // Decay crowd cheer, camera flash burst & boundary rope pulse energy smoothly
     if (cheerEnergy > 0.001) {
       cheerEnergy = Math.max(0, cheerEnergy - dt * 0.65);
@@ -1360,6 +1495,12 @@ export function createStadium(scene, config) {
       markerFaceMat.emissiveIntensity = 0.08 + Math.min(0.65, glow * 0.42);
       wedgeTurfMat.emissiveIntensity = Math.min(0.7, glow * 0.48);
       ropeMesh.scale.y = 1.0 + Math.min(0.28, glow * 0.18);
+    } else if (blazeVisualActive) {
+      const bPulse = 0.5 + 0.5 * Math.sin(elapsed * 7.5);
+      ropeMat.emissiveIntensity = 0.32 + bPulse * 0.28;
+      markerFaceMat.emissiveIntensity = 0.26 + bPulse * 0.2;
+      wedgeTurfMat.emissiveIntensity = 0.22 + bPulse * 0.18;
+      ropeMesh.scale.y = 1.0 + bPulse * 0.06;
     } else if (ropeMat.emissiveIntensity !== 0) {
       ropeMat.emissiveIntensity = 0;
       markerFaceMat.emissiveIntensity = 0.08;
@@ -1379,21 +1520,26 @@ export function createStadium(scene, config) {
       cl.mesh.rotation.y = -cl.angle + Math.PI / 2;
     }
 
-    // Flutter roof pennant flags (faster during cheers!)
-    const windBoost = 1 + cheerEnergy * 1.4;
+    // Flutter roof pennant flags (faster during cheers or Blaze Mode!)
+    const windBoost = 1 + cheerEnergy * 1.4 + (blazeVisualActive ? 0.8 : 0);
     for (let i = 0; i < pennants.length; i++) {
       const f = pennants[i];
       f.mesh.rotation.y = f.baseRotY + Math.sin(elapsed * 3.8 * windBoost + f.phase) * 0.28;
     }
 
     // Smoothly scroll mid-tier LED broadcast ribbon around the bowl (UVs are flipped X, so +offset scrolls right-to-left)
-    ribbonTex.offset.x = (ribbonTex.offset.x + dt * (0.032 + cheerEnergy * 0.055)) % 1;
-    // Subtle LED mid-tier ribbon shimmer when crowd roars
-    ribbonMat.emissiveIntensity = 0.52 + Math.min(0.65, cheerEnergy * 0.35) + Math.sin(elapsed * 4.0) * 0.04;
+    const ribbonBoost = cheerEnergy * 0.055 + (blazeVisualActive ? 0.05 : 0);
+    ribbonTex.offset.x = (ribbonTex.offset.x + dt * (0.032 + ribbonBoost)) % 1;
+    // Subtle LED mid-tier ribbon shimmer when crowd roars or Blaze Mode active
+    ribbonMat.emissiveIntensity =
+      0.52 +
+      Math.min(0.65, cheerEnergy * 0.35) +
+      (blazeVisualActive ? 0.38 : 0) +
+      Math.sin(elapsed * (blazeVisualActive ? 8.0 : 4.0)) * 0.05;
 
     // Update twinkling crowd camera flashes shader
     flashMat.uniforms.uTime.value = elapsed;
-    flashMat.uniforms.uBurst.value = flashBurstEnergy;
+    flashMat.uniforms.uBurst.value = Math.max(flashBurstEnergy, blazeVisualActive ? 0.55 : 0);
 
     // Subtle 360° crowd cheer wave shimmer pulsing around both seating decks during cheers
     const showWave = cheerEnergy > 0.01;
@@ -1408,7 +1554,7 @@ export function createStadium(scene, config) {
 
     // Animate crowd: only when instanced crowd exists
     if (crowdCount > 0) {
-      const jumpFactor = cheerEnergy;
+      const jumpFactor = Math.max(cheerEnergy, blazeVisualActive ? 0.35 : 0);
       for (let i = 0; i < crowdCount; i++) {
         const c = crowdData[i];
         const idleBob = Math.sin(elapsed * c.freq + c.phase) * 0.045;
@@ -1435,6 +1581,9 @@ export function createStadium(scene, config) {
     cheerEnergy = 0;
     ropePulseEnergy = 0;
     flashBurstEnergy = 0;
+    bonusFlashEnergy = 0;
+    blazeVisualActive = false;
+    bonusZoneGroup.visible = false;
     ropeMat.emissiveIntensity = 0;
     markerFaceMat.emissiveIntensity = 0.08;
     wedgeTurfMat.emissiveIntensity = 0;
@@ -1460,6 +1609,9 @@ export function createStadium(scene, config) {
     addPitchWear,
     setTimeOfDay,
     getTimeOfDay: () => currentTimeOfDay,
+    setBonusZone,
+    flashBonusZone,
+    setBlazeVisual,
     reset,
   };
 }

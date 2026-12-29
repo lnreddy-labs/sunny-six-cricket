@@ -51,11 +51,19 @@ function randRange(min, max) {
 }
 
 /**
- * Returns the exact timing window config for the current difficulty.
+ * Returns the exact timing window config for the current difficulty & Blaze state.
  */
 export function getTimingWindow(state, config) {
-  const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
-  const spec = TIMING_CONSTANTS[diffKey];
+  const diffKey = state?.difficulty && config?.DIFFICULTY?.[state.difficulty] ? state.difficulty : 'chill';
+  const diffScale = config?.DIFFICULTY?.[diffKey]?.timingWindowScale ?? 1.0;
+  const isBlaze = (state?.blazeBallsLeft || 0) > 0;
+  const blazeBoost = isBlaze ? (config?.BLAZE?.sweetBoost ?? 1.16) : 1.0;
+
+  // Base windows calibrated around 1.0 (chill = 1.22x, rookie = 1.48x, pro = 0.84x, legend = 0.68x)
+  const perfectHalfSec = 0.052 * diffScale * blazeBoost;
+  const goodHalfSec = 0.112 * diffScale * (isBlaze ? 1.08 : 1.0);
+  const edgeHalfSec = 0.192 * Math.max(0.76, Math.min(1.3, diffScale));
+
   const releaseZ = config?.PITCH?.bowlerReleaseZ ?? -9.2;
   const distToIdeal = TIMING_CONSTANTS.idealContactZ - releaseZ;
   const spanProgress = TIMING_CONSTANTS.sweetSpotProgress - TIMING_CONSTANTS.releaseProgress;
@@ -65,11 +73,11 @@ export function getTimingWindow(state, config) {
     sweetSpotProgress: TIMING_CONSTANTS.sweetSpotProgress,
     releaseProgress: TIMING_CONSTANTS.releaseProgress,
     idealContactZ: TIMING_CONSTANTS.idealContactZ,
-    perfectHalfSec: spec.perfectHalfSec,
-    goodHalfSec: spec.goodHalfSec,
-    edgeHalfSec: spec.edgeHalfSec,
-    perfectHalfProgress: (spec.perfectHalfSec * refSpeed / distToIdeal) * spanProgress,
-    goodHalfProgress: (spec.goodHalfSec * refSpeed / distToIdeal) * spanProgress,
+    perfectHalfSec,
+    goodHalfSec,
+    edgeHalfSec,
+    perfectHalfProgress: Math.min(0.135, (perfectHalfSec * refSpeed / distToIdeal) * spanProgress),
+    goodHalfProgress: Math.min(0.235, (goodHalfSec * refSpeed / distToIdeal) * spanProgress),
   };
 }
 
@@ -226,7 +234,7 @@ export function createBattingController(scene, config) {
     }
   }
 
-  function updateAimArrow(aimAngle, shotType, visible, elapsed, phase = null) {
+  function updateAimArrow(aimAngle, shotType, visible, elapsed, phase = null, bonusZone = null, isBlaze = false) {
     if (typeof aimAngle === 'number') {
       currentAim = THREE.MathUtils.clamp(aimAngle, -maxAim, maxAim);
     }
@@ -247,23 +255,33 @@ export function createBattingController(scene, config) {
     arrow.chevMesh.rotation.y = -displayAim;
     arrow.powerArc.rotation.y = -displayAim;
 
+    const zoneTarget = typeof bonusZone?.aimCenter === 'number' ? bonusZone.aimCenter : bonusZone?.centerAngle;
+    const inBonusZone = Boolean(
+      bonusZone &&
+      bonusZone.active &&
+      Math.abs(currentAim - zoneTarget) <= (bonusZone.halfWidth || 0.28)
+    );
+
     const isReady = phase === config.STATES?.READY;
-    const pulseSpeed = isReady ? 6.2 : 4.8;
-    const pulse = 1.0 + (isReady ? 0.065 : 0.04) * Math.sin(elapsed * pulseSpeed);
-    arrow.arrowMesh.scale.set(1, 1, displayLenScale * pulse);
-    arrow.chevMesh.scale.set(1, 1, displayLenScale * pulse);
+    const pulseSpeed = inBonusZone ? 9.5 : isReady ? 6.2 : 4.8;
+    const pulse = 1.0 + (inBonusZone ? 0.085 : isReady ? 0.065 : 0.04) * Math.sin(elapsed * pulseSpeed);
+    const blazeLen = isBlaze ? 1.12 : 1.0;
+    arrow.arrowMesh.scale.set(inBonusZone ? 1.16 : 1, 1, displayLenScale * blazeLen * pulse);
+    arrow.chevMesh.scale.set(inBonusZone ? 1.16 : 1, 1, displayLenScale * blazeLen * pulse);
     arrow.chevMesh.position.z = -0.1 * Math.sin(elapsed * 6.5);
 
-    arrow.arrowMat.color.setHex(visual.color);
-    arrow.arrowMat.opacity = visual.opacity * (isReady ? 0.94 + 0.06 * Math.sin(elapsed * 6.2) : 0.88 + 0.12 * Math.sin(elapsed * 4.5));
-    arrow.arcMat.color.setHex(isReady ? visual.color : 0xffffff);
-    arrow.arcMat.opacity = visual.fanOpacity * (isReady ? 1.15 : 0.85);
+    const activeColor = isBlaze ? 0xff7b29 : inBonusZone ? 0xffe14d : visual.color;
+    arrow.arrowMat.color.setHex(activeColor);
+    arrow.arrowMat.opacity = Math.min(1, visual.opacity * (isReady ? 0.94 + 0.06 * Math.sin(elapsed * 6.2) : 0.88 + 0.12 * Math.sin(elapsed * 4.5)));
+    arrow.arcMat.color.setHex(inBonusZone ? 0xffd43b : isReady ? activeColor : 0xffffff);
+    arrow.arcMat.opacity = visual.fanOpacity * (inBonusZone ? 1.45 : isReady ? 1.15 : 0.85);
 
-    // Show sweeping golden power arc on LOFT so six intent feels awesome
-    if (currentShotType === 'loft') {
-      const arcPulse = 0.55 + 0.25 * Math.sin(elapsed * 6.5);
+    // Show sweeping golden power arc on LOFT, Blaze Mode, or Bonus Zone lock
+    if (currentShotType === 'loft' || isBlaze || inBonusZone) {
+      const arcPulse = (inBonusZone ? 0.72 : 0.55) + 0.25 * Math.sin(elapsed * 7.2);
+      arrow.powerArcMat.color.setHex(isBlaze ? 0xff6b2b : 0xffd43b);
       arrow.powerArcMat.opacity = arcPulse;
-      arrow.powerArc.scale.setScalar(1.0 + 0.05 * Math.sin(elapsed * 6.5));
+      arrow.powerArc.scale.setScalar(1.0 + 0.06 * Math.sin(elapsed * 7.2));
     } else {
       arrow.powerArcMat.opacity *= 0.78;
     }
@@ -297,8 +315,7 @@ export function createBattingController(scene, config) {
     const timingErrorMs = Math.round(timingErrorSec * 1000);
     const swingProgressAtHit = getTimingProgress(ballState, delivery, config);
 
-    const diffKey = state?.difficulty === 'pro' ? 'pro' : 'chill';
-    const spec = TIMING_CONSTANTS[diffKey];
+    const spec = getTimingWindow(state, config);
 
     const tooEarly = ballState.pos.z < 3.4;
     const tooLate = ballState.pos.z > TIMING_CONSTANTS.maxHitZ;
@@ -349,7 +366,7 @@ export function createBattingController(scene, config) {
     } else if (quality === 'GOOD') {
       shotAngle += randRange(-0.06, 0.06);
     } else {
-      shotAngle += randRange(-0.025, 0.025);
+      shotAngle += randRange(-0.022, 0.022);
     }
 
     shotAngle = THREE.MathUtils.clamp(shotAngle, -1.42, 1.42);
@@ -357,16 +374,18 @@ export function createBattingController(scene, config) {
     // Subtle exit speed bonus on pace vs spin (never penalize slow spin into missing the rope!)
     const paceBonus = THREE.MathUtils.clamp((vz - 16) * 0.14, 0, 1.2);
     const isHardBall = delivery?.type === 'BOUNCER' || delivery?.type === 'YORKER';
+    const isBlaze = (state?.blazeBallsLeft || 0) > 0;
+    const blazePower = isBlaze ? (config?.BLAZE?.powerBoost ?? 1.065) : 1.0;
 
     if (shotType === 'loft') {
       if (quality === 'PERFECT') {
-        // Guaranteed towering SIX across ALL 5 delivery types (70–90m carry, 15–23m apex)
-        speed = randRange(38.0, 41.5) + paceBonus;
+        // Guaranteed towering SIX across ALL 5 delivery types (70–95m carry, 15–24m apex)
+        speed = (randRange(38.2, 41.8) + paceBonus) * blazePower;
         elevDeg = randRange(37, 43);
       } else if (quality === 'GOOD') {
         // Clean SIX on FAST/SWING/SPIN; edge-of-the-rope thriller on BOUNCER/YORKER
         const hardScale = isHardBall ? 0.945 : 1.0;
-        speed = randRange(35.2, 38.0) * hardScale + paceBonus * 0.5;
+        speed = (randRange(35.2, 38.0) * hardScale + paceBonus * 0.5) * blazePower;
         elevDeg = randRange(35, 41);
       } else {
         // EARLY / LATE mistimed loft drops inside the rope (38–50m carry) -> caught / 2 / 4
@@ -376,10 +395,10 @@ export function createBattingController(scene, config) {
     } else if (shotType === 'drive') {
       if (quality === 'PERFECT') {
         // Blistering flat rocket across the grass for FOUR!
-        speed = randRange(33.5, 36.8) + paceBonus;
+        speed = (randRange(33.8, 37.0) + paceBonus) * blazePower;
         elevDeg = randRange(7, 11);
       } else if (quality === 'GOOD') {
-        speed = randRange(26.2, 29.8) + paceBonus * 0.6;
+        speed = (randRange(26.4, 30.0) + paceBonus * 0.6) * blazePower;
         elevDeg = randRange(6, 11);
       } else {
         speed = randRange(15.5, 21.0);

@@ -6,7 +6,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CONFIG } from './core/config.js';
 import { createEventBus } from './core/events.js';
-import { createGameState, resetMatchState } from './core/state.js';
+import {
+  createGameState,
+  resetMatchState,
+  syncModeTarget,
+  getComboMultiplier,
+  isClutchSituation,
+} from './core/state.js';
 import { createStadium } from './world/stadium.js';
 import { createStumpsPair } from './entities/stumps.js';
 import { createCharacters } from './entities/characters.js';
@@ -24,9 +30,51 @@ import {
   recordMatchStats,
   loadCareerShots,
   saveCareerShots,
+  loadLeaderboard,
+  recordLeaderboardEntry,
 } from './core/storage.js';
 
 const { STATES, TIMING } = CONFIG;
+
+const COMMENTARY = {
+  six: [
+    'INTO THE SECOND TIER — WHAT A STRIKE!',
+    'THAT ONE HAS LANDED IN THE NEXT POSTCODE!',
+    'CLEAN AS A WHISTLE — MAXIMUM SIX!',
+    'ABSOLUTE ROCKET OFF THE MIDDLE OF THE BAT!',
+    'STAND AND DELIVER — CROWD GOES WILD!',
+  ],
+  sixStreak: [
+    'BACK-TO-BACK MAXIMUMS — BOWLER UNDER SIEGE!',
+    'HE IS SEEING IT LIKE A BEACH BALL!',
+    'CARNAGE AT THE STADIUM — UNSTOPPABLE!',
+  ],
+  bullseye: [
+    'THREADED THE 2X POWER ZONE — PURE SURGICAL POWER!',
+    'BULLSEYE DEMOLISHED — DOUBLE POINTS!',
+    'PINPOINT PRECISION RIGHT INTO THE GOLD ARC!',
+  ],
+  four: [
+    'CRACKING COVER DRIVE — RACING TO THE ROPE!',
+    'PIERCED THE GAP LIKE A LASER!',
+    'PURE TIMING — NO FIELDER HAD A CHANCE!',
+    'ONE BOUNCE AND OVER THE CUSHION!',
+  ],
+  bowled: [
+    'TIMBER! MIDDLE STUMP CARTWHEELING!',
+    'CLEANED HIM UP — ZING BAILS LIT!',
+    'ABSOLUTE JAFFA — THROUGH THE GATE!',
+  ],
+  caught: [
+    'SCREAMER IN THE OUTFIELD — WHAT A GRAB!',
+    'STRAIGHT DOWN HIS THROAT — HEARTBREAK!',
+    'SAFE PAIR OF HANDS — BIG WICKET!',
+  ],
+};
+
+function pickLine(list) {
+  return list[(Math.random() * list.length) | 0] || '';
+}
 
 function init() {
   const canvas = document.getElementById('game-canvas');
@@ -43,7 +91,7 @@ function init() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 0.98;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   // --- Scene, IBL Environment & Camera ---
@@ -54,7 +102,7 @@ function init() {
   pmrem.compileEquirectangularShader();
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.24;
+  scene.environmentIntensity = 0.28;
   pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(
@@ -64,16 +112,17 @@ function init() {
     420
   );
 
-  // --- Post-Processing Pipeline (subtle cinematic golden-hour bloom) ---
+  // --- Post-Processing Pipeline (dynamic golden-hour & fireworks bloom) ---
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+  const BASE_BLOOM = 0.22;
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)),
-    0.20, // subtle natural bloom strength
-    0.52, // soft atmospheric radius
-    0.92  // only brightest sun glint, floodlights & LED bails bloom
+    BASE_BLOOM,
+    0.54,
+    0.88
   );
   composer.addPass(bloomPass);
 
@@ -83,7 +132,6 @@ function init() {
   // --- Core Bus & State ---
   const bus = createEventBus();
   const state = createGameState('two', 'chill');
-  state.stats.bestStreak = 0;
 
   // --- Subsystems ---
   const stadium = createStadium(scene, CONFIG);
@@ -98,7 +146,8 @@ function init() {
   const audio = createAudioEngine();
   const hud = createHUD(hudRoot, bus, CONFIG);
   const hawkeye = createHawkEye(hudRoot);
-  loadCareerStats();
+  const initialCareerStats = loadCareerStats();
+  hud.setCareerProfile(initialCareerStats);
   const initialCareerShots = loadCareerShots();
   hawkeye.setCareerShots(initialCareerShots);
 
@@ -114,6 +163,7 @@ function init() {
   let slowMoTimer = 0;
   let slowMoTarget = 1.0;
   let timeScale = 1.0;
+  let bloomPulse = 0;
   const TIME_MODES = ['golden', 'day', 'night'];
   let timeModeIdx = 0;
   let runupProgress = 0;
@@ -134,6 +184,8 @@ function init() {
   let stepDustTimer = 0;
   let shotLog = [];
   let aimHistory = [];
+  let activeRivals = [];
+  let passedRivalNames = new Set();
 
   // Scratch vectors (zero per-frame alloc)
   const prevBallPos = new THREE.Vector3();
@@ -177,11 +229,60 @@ function init() {
     return 0;
   }
 
+  function getNextRivalToPass() {
+    if (!activeRivals.length) return null;
+    // Rivals sorted high -> low; pick the lowest-scoring rival still ahead of player's arcadeScore
+    for (let i = activeRivals.length - 1; i >= 0; i--) {
+      const r = activeRivals[i];
+      if (!r.isPlayer && r.points > state.arcadeScore) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  function checkRivalOvertakes() {
+    for (let i = activeRivals.length - 1; i >= 0; i--) {
+      const r = activeRivals[i];
+      if (!r.isPlayer && state.arcadeScore >= r.points && !passedRivalNames.has(r.name)) {
+        passedRivalNames.add(r.name);
+        hud.showPopup(`🏆 PASSED ${r.name}!`, 'emerald');
+        audio.playOverChime();
+      }
+    }
+  }
+
+  function rollNextBonusZone() {
+    const prev = state.bonusZone?.centerAngle ?? 0;
+    const minC = CONFIG.BONUS_ZONE.minCenterRad;
+    const maxC = CONFIG.BONUS_ZONE.maxCenterRad;
+    let next = prev;
+    for (let tries = 0; tries < 6; tries++) {
+      const cand = minC + Math.random() * (maxC - minC);
+      if (Math.abs(cand - prev) >= 0.42) {
+        next = cand;
+        break;
+      }
+    }
+    const R = CONFIG.FIELD.boundaryRadius;
+    const wallX = Math.sin(next) * R;
+    const wallZ = -Math.cos(next) * R;
+    const aimCenter = Math.atan2(wallX, -(wallZ - CONFIG.PITCH.idealHitZ));
+    state.bonusZone = {
+      active: true,
+      centerAngle: next,
+      aimCenter,
+      halfWidth: CONFIG.BONUS_ZONE.halfWidthRad,
+    };
+    stadium.setBonusZone(next, true);
+  }
+
   function buildHudExtra() {
     const win = batting.getTimingWindow(state);
     const isReady = state.phase === STATES.READY;
     return {
       delivery: currentDelivery,
+      nextRival: getNextRivalToPass(),
       timingProgress: computeTimingProgress(),
       timingWindow: win,
       timingOptions: {
@@ -220,6 +321,9 @@ function init() {
     trailColor = CONFIG.COLORS.trailDefault;
     trailComet = false;
 
+    state.isClutch = isClutchSituation(state);
+    rollNextBonusZone();
+
     currentDelivery = bowling.planDelivery(state);
     state.lastDelivery = currentDelivery;
     setPhase(STATES.READY);
@@ -231,12 +335,16 @@ function init() {
     audio.unlock();
     audio.playClick();
     resetMatchState(state, state.mode, state.difficulty);
-    state.stats.bestStreak = 0;
     lastSwingProgress = null;
     lastSwingQuality = null;
     pendingClearOver = false;
     shotLog = [];
     aimHistory = [];
+    activeRivals = loadLeaderboard(state.mode);
+    passedRivalNames = new Set();
+    slowMoTimer = 0;
+    timeScale = 1.0;
+    bloomPulse = 0;
     hawkeye.reset();
     cameraCtrl.setReplayMode(null);
     particles.reset();
@@ -245,8 +353,10 @@ function init() {
     batting.reset();
     fielding.reset();
     characters.reset();
+    stadium.setBlazeVisual(false);
     clearBallVisuals();
     hud.hideMatchOver();
+    hud.hideLeaderboard();
     cameraCtrl.setMode(state.cameraMode);
     prepareNextDelivery();
   }
@@ -255,8 +365,12 @@ function init() {
     audio.unlock();
     audio.playClick();
     hud.hideMatchOver();
+    hud.hideLeaderboard();
     shotLog = [];
     aimHistory = [];
+    slowMoTimer = 0;
+    timeScale = 1.0;
+    bloomPulse = 0;
     hawkeye.reset();
     cameraCtrl.setReplayMode(null);
     particles.reset();
@@ -265,6 +379,8 @@ function init() {
     batting.reset();
     fielding.reset();
     characters.reset();
+    stadium.setBlazeVisual(false);
+    stadium.setBonusZone(0, false);
     clearBallVisuals();
     currentDelivery = null;
     state.lastDelivery = null;
@@ -274,37 +390,130 @@ function init() {
     trailComet = false;
     umpireSignal = 'idle';
     setPhase(STATES.TITLE);
+    hud.setCareerProfile(loadCareerStats());
     stadium.updateScoreboard(state);
     hud.render(state, { delivery: null });
   }
 
-  function recordBallResult({ symbol, runs, isWicket, outcome, isBoundary = false }) {
+  function addHypeAndCheckBlaze(delta) {
+    if (state.blazeBallsLeft > 0) return false;
+    state.hype = Math.max(0, Math.min(CONFIG.BLAZE.threshold, state.hype + delta));
+    if (state.hype >= CONFIG.BLAZE.threshold) {
+      state.blazeBallsLeft = CONFIG.BLAZE.durationBalls;
+      state.stats.blazeCount = (state.stats.blazeCount || 0) + 1;
+      stadium.setBlazeVisual(true);
+      audio.playBlazeActivate();
+      particles.emitFireworks(3);
+      audio.playFireworkBurst(2);
+      hud.flashScreen('blaze');
+      hud.showPopup('🔥 BLAZE MODE · 2X PTS!', 'blaze');
+      bloomPulse = Math.max(bloomPulse, 0.52);
+      return true;
+    }
+    return false;
+  }
+
+  function consumeBlazeBallIfActive(wasWicket) {
+    if (wasWicket) {
+      state.blazeBallsLeft = 0;
+      state.hype = Math.max(0, state.hype - 40);
+      stadium.setBlazeVisual(false);
+      return;
+    }
+    if (state.blazeBallsLeft > 0) {
+      state.blazeBallsLeft -= 1;
+      if (state.blazeBallsLeft <= 0) {
+        state.blazeBallsLeft = 0;
+        state.hype = 0;
+        stadium.setBlazeVisual(false);
+      }
+    }
+  }
+
+  function recordBallResult({ symbol, runs, isWicket, outcome, isBoundary = false, isBullseye = false }) {
+    const wasBlazeBeforeBall = state.blazeBallsLeft > 0;
     state.ballsBowled += 1;
     state.lastOutcome = outcome;
+
+    let earnedPts = 0;
+    let triggeredBlaze = false;
 
     if (isWicket) {
       state.wickets += 1;
       state.stats.streak = 0;
+      state.stats.sixStreak = 0;
+      state.combo = 0;
+      consumeBlazeBallIfActive(true);
     } else {
       state.score += runs;
       if (runs === 0) {
         state.stats.dots += 1;
         state.stats.streak = 0;
+        state.stats.sixStreak = 0;
+        state.combo = 0;
+        consumeBlazeBallIfActive(false);
       } else {
         state.stats.streak += 1;
+        state.combo += 1;
         if (state.stats.streak > (state.stats.bestStreak || 0)) {
           state.stats.bestStreak = state.stats.streak;
         }
+        if (state.combo > (state.stats.maxCombo || 0)) {
+          state.stats.maxCombo = state.combo;
+        }
+
+        if (runs === 6) {
+          state.stats.sixes += 1;
+          state.stats.sixStreak = (state.stats.sixStreak || 0) + 1;
+          if (state.stats.sixStreak > (state.stats.bestSixStreak || 0)) {
+            state.stats.bestSixStreak = state.stats.sixStreak;
+          }
+        } else {
+          state.stats.sixStreak = 0;
+          if (runs === 4) state.stats.fours += 1;
+        }
+
+        if (isBullseye) {
+          state.stats.bullseyeHits = (state.stats.bullseyeHits || 0) + 1;
+        }
+
+        // Compute Arcade Points with Combo + Difficulty + Blaze + Bullseye + Perfect multipliers
+        const basePts = runs === 6 ? 120 : runs === 4 ? 75 : runs * 22;
+        const comboMult = getComboMultiplier(state);
+        const diffMult = CONFIG.DIFFICULTY?.[state.difficulty]?.pointsMult ?? 1.0;
+        const blazeMult = wasBlazeBeforeBall ? CONFIG.BLAZE.pointsMult : 1.0;
+        const bullseyeMult = isBullseye ? CONFIG.BONUS_ZONE.pointsMult : 1.0;
+        const perfectMult = state.timingResult === 'PERFECT' ? 1.25 : 1.0;
+        earnedPts = Math.round(basePts * comboMult * diffMult * blazeMult * bullseyeMult * perfectMult);
+        state.arcadeScore += earnedPts;
+
+        if (state.combo >= 2) {
+          audio.playComboStinger(state.combo);
+        }
+
+        // Hype accumulation (or consume 1 Blaze ball if already blazing)
+        if (wasBlazeBeforeBall) {
+          consumeBlazeBallIfActive(false);
+        } else {
+          const baseHype = runs === 6 ? 38 : runs === 4 ? 26 : runs >= 2 ? 16 : 10;
+          const perfectHype = state.timingResult === 'PERFECT' ? 10 : 0;
+          const bullseyeHype = isBullseye ? CONFIG.BONUS_ZONE.hypeBonus : 0;
+          triggeredBlaze = addHypeAndCheckBlaze(baseHype + perfectHype + bullseyeHype);
+        }
+
+        checkRivalOvertakes();
       }
-      if (runs === 4) state.stats.fours += 1;
-      if (runs === 6) state.stats.sixes += 1;
     }
+
+    state.isClutch = isClutchSituation(state);
 
     const entry = { symbol, runs, outcome, isWicket, isBoundary };
     state.currentOverHistory.push(entry);
     state.allBallsHistory.push(entry);
     stadium.updateScoreboard(state);
-    hud.render(state, { delivery: currentDelivery });
+    hud.render(state, buildHudExtra());
+
+    return { earnedPts, triggeredBlaze };
   }
 
   function showDeliveryPitchMap(outcome, isWicket = false) {
@@ -345,14 +554,16 @@ function init() {
     showDeliveryPitchMap(outcome, true);
     umpireSignal = 'out';
     hitStopTimer = TIMING.hitStopWicket;
-    slowMoTimer = 1.15;
-    slowMoTarget = 0.32;
+    slowMoTimer = 1.05;
+    slowMoTarget = 0.36;
     audio.playGasp();
     if (outcome === 'BOWLED') {
       cameraCtrl.setReplayMode('stump');
     }
-    cameraCtrl.shake(0.55);
-    hud.showBanner(label, 'wicket', subtext);
+    cameraCtrl.shake(0.58);
+    hud.flashScreen('wicket');
+    const comm = outcome === 'BOWLED' ? pickLine(COMMENTARY.bowled) : pickLine(COMMENTARY.caught);
+    hud.showBanner(label, 'wicket', subtext, comm);
     setPhase(STATES.WICKET);
   }
 
@@ -363,6 +574,14 @@ function init() {
     umpireSignal = 'idle';
     hud.showBanner('DOT BALL', 'dot', subtext);
     setPhase(STATES.BALL_DEAD);
+  }
+
+  function isCrossingInsideBonusZone(crossingAngle) {
+    const bz = state.bonusZone;
+    if (!bz || !bz.active || typeof crossingAngle !== 'number' || !Number.isFinite(crossingAngle)) {
+      return false;
+    }
+    return Math.abs(crossingAngle - bz.centerAngle) <= (bz.halfWidth || 0.28) + 0.08;
   }
 
   function resolveHitOutcome(res) {
@@ -387,43 +606,103 @@ function init() {
     }
 
     if (res.outcome === 'SIX') {
-      recordBallResult({ symbol: '6', runs: 6, isWicket: false, outcome: 'SIX', isBoundary: true });
+      const bullseye = isCrossingInsideBonusZone(res.crossingAngle);
+      const { earnedPts } = recordBallResult({
+        symbol: '6',
+        runs: 6,
+        isWicket: false,
+        outcome: 'SIX',
+        isBoundary: true,
+        isBullseye: bullseye,
+      });
       recordShotEntry('SIX', 6, false, lastShotDistance);
       showDeliveryPitchMap('SIX', false);
       umpireSignal = 'six';
       trailColor = CONFIG.COLORS.trailSix;
       trailComet = true;
-      stadium.triggerCrowdCheer(1.0);
-      audio.playCrowdCheer(1.15);
+      stadium.triggerCrowdCheer(bullseye ? 1.4 : 1.05);
+      audio.playCrowdCheer(bullseye ? 1.35 : 1.18);
       audio.playStadiumHorn();
+      particles.emitFireworks(bullseye ? 5 : state.stats.sixStreak >= 2 ? 4 : 3);
+      audio.playFireworkBurst(bullseye ? 3 : 2);
+      bloomPulse = Math.max(bloomPulse, bullseye ? 0.56 : 0.42);
       cameraCtrl.setReplayMode('bowler');
-      cameraCtrl.shake(0.45);
-      cameraCtrl.punchFov(7.5);
-      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 85, camera.position);
-      particles.emitConfetti(new THREE.Vector3(0, 6.2, -10), 45, camera.position);
+      cameraCtrl.shake(bullseye ? 0.56 : 0.46);
+      cameraCtrl.punchFov(bullseye ? 8.5 : 7.5);
+      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.5, 8.5, Math.min(2, ballPos.z * 0.5)), 95, camera.position);
+      particles.emitConfetti(new THREE.Vector3(0, 6.2, -10), 50, camera.position);
       particles.emitHitSparks(new THREE.Vector3(-12, 9.5, -24), 'PERFECT');
       particles.emitHitSparks(new THREE.Vector3(12, 9.5, -24), 'PERFECT');
+
+      if (bullseye) {
+        stadium.flashBonusZone();
+        audio.playBullseyeDing();
+        hud.flashScreen('bullseye');
+        hud.showPopup(`🎯 2X BULLSEYE · +${earnedPts} PTS`, 'gold');
+      } else {
+        hud.flashScreen('six');
+        hud.showPopup(`+${earnedPts} PTS`, 'gold');
+      }
+
       const sub = peakHeight > 0
         ? `${lastShotDistance}M · ${peakHeight}M HIGH · ${lastShotSpeedKph} KPH`
         : `${lastShotDistance}M · ${lastShotSpeedKph} KPH`;
-      hud.showBanner('SIX!', 'six', sub);
+
+      let bannerTitle = 'SIX!';
+      let bannerVariant = bullseye ? 'bullseye' : 'six';
+      let comm = bullseye ? pickLine(COMMENTARY.bullseye) : pickLine(COMMENTARY.six);
+
+      if (state.stats.sixStreak >= 3) {
+        bannerTitle = 'HAT-TRICK SIX!';
+        comm = pickLine(COMMENTARY.sixStreak);
+        hud.showPopup('🔥 3X SIX STREAK!', 'blaze');
+      } else if (state.stats.sixStreak === 2) {
+        bannerTitle = 'BACK-TO-BACK SIX!';
+        comm = pickLine(COMMENTARY.sixStreak);
+      } else if (bullseye) {
+        bannerTitle = '2X BULLSEYE SIX!';
+      }
+
+      hud.showBanner(bannerTitle, bannerVariant, sub, comm);
       setPhase(STATES.BALL_DEAD);
       return;
     }
 
     if (res.outcome === 'FOUR') {
-      recordBallResult({ symbol: '4', runs: 4, isWicket: false, outcome: 'FOUR', isBoundary: true });
+      const bullseye = isCrossingInsideBonusZone(res.crossingAngle);
+      const { earnedPts } = recordBallResult({
+        symbol: '4',
+        runs: 4,
+        isWicket: false,
+        outcome: 'FOUR',
+        isBoundary: true,
+        isBullseye: bullseye,
+      });
       recordShotEntry('FOUR', 4, false, lastShotDistance);
       showDeliveryPitchMap('FOUR', false);
       umpireSignal = 'four';
       trailColor = CONFIG.COLORS.trailFour;
-      trailComet = false;
-      stadium.triggerCrowdCheer(0.75);
-      audio.playCrowdCheer(0.75);
-      cameraCtrl.shake(0.28);
-      cameraCtrl.punchFov(4.2);
-      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.65, 6.0, Math.min(2, ballPos.z * 0.65)), 50, camera.position);
-      hud.showBanner('FOUR!', 'four', `${lastShotDistance}M · ${lastShotSpeedKph} KPH`);
+      trailComet = bullseye;
+      stadium.triggerCrowdCheer(bullseye ? 1.1 : 0.78);
+      audio.playCrowdCheer(bullseye ? 1.0 : 0.78);
+      cameraCtrl.shake(bullseye ? 0.36 : 0.28);
+      cameraCtrl.punchFov(bullseye ? 5.6 : 4.2);
+      particles.emitConfetti(new THREE.Vector3(ballPos.x * 0.65, 6.0, Math.min(2, ballPos.z * 0.65)), 55, camera.position);
+      bloomPulse = Math.max(bloomPulse, bullseye ? 0.44 : 0.26);
+
+      if (bullseye) {
+        stadium.flashBonusZone();
+        audio.playBullseyeDing();
+        particles.emitFireworks(2);
+        audio.playFireworkBurst(2);
+        hud.flashScreen('bullseye');
+        hud.showPopup(`🎯 2X ZONE FOUR · +${earnedPts} PTS`, 'gold');
+        hud.showBanner('2X BULLSEYE FOUR!', 'bullseye', `${lastShotDistance}M · ${lastShotSpeedKph} KPH`, pickLine(COMMENTARY.bullseye));
+      } else {
+        hud.flashScreen('four');
+        hud.showPopup(`+${earnedPts} PTS`, 'cyan');
+        hud.showBanner('FOUR!', 'four', `${lastShotDistance}M · ${lastShotSpeedKph} KPH`, pickLine(COMMENTARY.four));
+      }
       setPhase(STATES.BALL_DEAD);
       return;
     }
@@ -447,12 +726,13 @@ function init() {
     if (runs === 0) {
       resolveDotBall(lastShotDistance > 0 ? `${lastShotDistance}m` : '');
     } else {
-      recordBallResult({ symbol: String(runs), runs, isWicket: false, outcome: 'RUN' });
+      const { earnedPts } = recordBallResult({ symbol: String(runs), runs, isWicket: false, outcome: 'RUN' });
       recordShotEntry('RUN', runs, false, lastShotDistance);
       showDeliveryPitchMap(String(runs), false);
       stadium.triggerCrowdCheer(runs >= 2 ? 0.45 : 0.25);
       if (runs >= 2) audio.playCrowdCheer(0.4);
       const label = runs === 1 ? '1 RUN' : `${runs} RUNS`;
+      hud.showPopup(`+${earnedPts} PTS`, 'emerald');
       hud.showBanner(label, 'run', lastShotDistance > 0 ? `${lastShotDistance}m` : '');
       setPhase(STATES.BALL_DEAD);
     }
@@ -468,35 +748,59 @@ function init() {
       const outOfBalls = Number.isFinite(state.totalBalls) && state.ballsBowled >= state.totalBalls;
 
       if (targetMet || allOut || outOfBalls) {
-        state.won = targetMet;
+        state.won = modeCfg.survival ? state.score >= 25 : targetMet;
         setPhase(STATES.MATCH_OVER);
         clearBallVisuals();
         bowling.reset();
+        stadium.setBlazeVisual(false);
+        stadium.setBonusZone(0, false);
         const strikeRate = state.ballsBowled > 0 ? (state.score / state.ballsBowled) * 100 : 0;
         const longestSix = shotLog.reduce(
           (maxDist, s) => (s.outcome === 'SIX' && s.distance > maxDist ? s.distance : maxDist),
           0
         );
-        recordMatchStats({
+        const careerRes = recordMatchStats({
           score: state.score,
+          arcadeScore: state.arcadeScore,
           fours: state.stats.fours || 0,
           sixes: state.stats.sixes || 0,
-          won: targetMet,
+          won: state.won,
           longestSix,
           strikeRate,
+          mode: state.mode,
+          difficulty: state.difficulty,
+          bullseyes: state.stats.bullseyeHits || 0,
+          perfects: state.stats.perfectHits || 0,
+        });
+        const boardRes = recordLeaderboardEntry(state.mode, {
+          runs: state.score,
+          points: state.arcadeScore,
+          sr: strikeRate,
+          diff: state.difficulty,
         });
         const updatedCareerShots = saveCareerShots(shotLog);
         hawkeye.setCareerShots(updatedCareerShots);
+        hud.setCareerProfile(careerRes.stats);
         stadium.updateScoreboard(state);
         hud.render(state, { delivery: null });
-        hud.showMatchOver(state);
-        if (targetMet) {
-          stadium.triggerCrowdCheer(1.0);
-          audio.playCrowdCheer(1.0);
-          audio.playOverChime();
-          particles.emitConfetti(new THREE.Vector3(0, 7.5, -2), 100, camera.position);
-          particles.emitConfetti(new THREE.Vector3(-10, 6.5, -8), 55, camera.position);
-          particles.emitConfetti(new THREE.Vector3(10, 6.5, -8), 55, camera.position);
+        hud.showMatchOver(state, {
+          trophyGain: careerRes.trophyGain,
+          careerStats: careerRes.stats,
+          isNewBestScore: careerRes.isNewBestScore,
+          isNewBestArcade: careerRes.isNewBestArcade,
+          rankUp: careerRes.newRank.id !== careerRes.prevRank.id,
+          boardRank: boardRes.rank,
+        });
+        if (state.won || boardRes.rank === 1) {
+          stadium.triggerCrowdCheer(1.3);
+          audio.playCrowdCheer(1.25);
+          audio.playVictoryFanfare();
+          particles.emitFireworks(6);
+          audio.playFireworkBurst(4);
+          bloomPulse = 0.52;
+          particles.emitConfetti(new THREE.Vector3(0, 7.5, -2), 110, camera.position);
+          particles.emitConfetti(new THREE.Vector3(-10, 6.5, -8), 60, camera.position);
+          particles.emitConfetti(new THREE.Vector3(10, 6.5, -8), 60, camera.position);
         } else {
           audio.playGasp();
         }
@@ -563,7 +867,8 @@ function init() {
       // Snap slight lead-in so bat crosses ball contact squarely right as hit-stop releases
       swingTimer = SWING_DURATION * 0.24;
       const q = result.quality;
-      const timingLabel = result.isEdge ? `${q} · EDGE` : (q === 'PERFECT' ? 'PERFECT!' : q);
+      const isBlaze = state.blazeBallsLeft > 0;
+      const timingLabel = result.isEdge ? `${q} · EDGE` : (q === 'PERFECT' ? (isBlaze ? 'BLAZE PERFECT!' : 'PERFECT!') : q);
       hud.showTiming(timingLabel, q, result.timingErrorMs);
       if (result.isEdge) {
         audio.playEdgeSnick();
@@ -573,20 +878,22 @@ function init() {
 
       const isLoft = state.shotType === 'loft';
       if (q === 'PERFECT') {
+        state.stats.perfectHits = (state.stats.perfectHits || 0) + 1;
         hitStopTimer = TIMING.hitStopPerfect;
+        bloomPulse = Math.max(bloomPulse, isLoft ? 0.42 : 0.28);
         if (isLoft) {
-          slowMoTimer = 0.65;
-          slowMoTarget = 0.55;
+          slowMoTimer = 0.58;
+          slowMoTarget = 0.48;
         }
-        cameraCtrl.shake(isLoft ? 0.36 : 0.28);
-        cameraCtrl.punchFov(isLoft ? 6.5 : 4.5);
-        trailColor = isLoft ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailFour;
-        trailComet = isLoft;
+        cameraCtrl.shake(isLoft ? 0.38 : 0.28);
+        cameraCtrl.punchFov(isLoft ? 6.8 : 4.5);
+        trailColor = isLoft || isBlaze ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailFour;
+        trailComet = isLoft || isBlaze;
       } else if (q === 'GOOD') {
         cameraCtrl.shake(isLoft ? 0.22 : 0.16);
         cameraCtrl.punchFov(isLoft ? 3.5 : 2.2);
-        trailColor = state.shotType === 'defend' ? CONFIG.COLORS.trailDefend : (isLoft ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailDefault);
-        trailComet = isLoft;
+        trailColor = state.shotType === 'defend' ? CONFIG.COLORS.trailDefend : (isLoft || isBlaze ? CONFIG.COLORS.trailSix : CONFIG.COLORS.trailDefault);
+        trailComet = isLoft || isBlaze;
       } else {
         cameraCtrl.shake(0.1);
         trailColor = CONFIG.COLORS.trailDefend;
@@ -658,6 +965,11 @@ function init() {
     audio.playClick();
     hawkeye.toggleWagonWheel(shotLog);
   });
+  bus.on('ui:toggleLeaderboard', () => {
+    audio.unlock();
+    audio.playClick();
+    hud.toggleLeaderboard(state.mode);
+  });
   bus.on('ui:toggleLighting', () => cycleTimeOfDay());
   bus.on('ui:shotType', (type) => setShotType(type));
   bus.on('ui:mode', (mode) => {
@@ -665,10 +977,7 @@ function init() {
     audio.unlock();
     audio.playClick();
     state.mode = mode;
-    const modeCfg = CONFIG.MODES[mode];
-    state.totalBalls = modeCfg.totalBalls;
-    state.target = modeCfg.target;
-    state.maxWickets = modeCfg.maxWickets;
+    syncModeTarget(state);
     stadium.updateScoreboard(state);
     hud.render(state, { delivery: currentDelivery });
   });
@@ -679,6 +988,7 @@ function init() {
     const cur = DIFF_ORDER.indexOf(state.difficulty);
     const next = DIFF_ORDER[(cur + 1) % DIFF_ORDER.length];
     state.difficulty = next;
+    if (state.phase === STATES.TITLE) syncModeTarget(state);
     const cfg = CONFIG.DIFFICULTY[next];
     hud.showBanner(`${cfg.label.toUpperCase()} MODE`, 'info', cfg.tagline || 'DIFFICULTY [K]');
     hud.render(state, buildHudExtra());
@@ -689,6 +999,8 @@ function init() {
     audio.unlock();
     audio.playClick();
     state.difficulty = diff;
+    if (state.phase === STATES.TITLE) syncModeTarget(state);
+    stadium.updateScoreboard(state);
     hud.render(state, buildHudExtra());
   });
   bus.on('ui:cycleDifficulty', () => cycleDifficulty());
@@ -703,7 +1015,9 @@ function init() {
 
     audio.unlock();
 
-    if (code === 'KeyA' || code === 'ArrowLeft') {
+    if (code === 'Escape') {
+      hud.hideLeaderboard();
+    } else if (code === 'KeyA' || code === 'ArrowLeft') {
       keys.left = true;
       pointerMovedRecently = false;
     } else if (code === 'KeyD' || code === 'ArrowRight') {
@@ -742,6 +1056,8 @@ function init() {
       if (state.phase !== STATES.TITLE) {
         hawkeye.toggleWagonWheel(shotLog);
       }
+    } else if (code === 'KeyB') {
+      hud.toggleLeaderboard(state.mode);
     } else if (code === 'KeyL') {
       cycleTimeOfDay();
     } else if (code === 'KeyK') {
@@ -801,6 +1117,8 @@ function init() {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    bloomPass.setSize(w, h);
   }
   window.addEventListener('resize', handleResize);
 
@@ -812,8 +1130,24 @@ function init() {
     lastFrameTime = now;
     const safeDt = Math.max(0.0001, rawDt);
 
+    // Smooth cinematic slow-motion on massive lofted PERFECT hits & shattered wickets
+    if (slowMoTimer > 0) {
+      slowMoTimer = Math.max(0, slowMoTimer - safeDt);
+      timeScale += (slowMoTarget - timeScale) * Math.min(1, safeDt * 14);
+    } else if (timeScale < 0.999) {
+      timeScale += (1.0 - timeScale) * Math.min(1, safeDt * 7);
+      if (Math.abs(1.0 - timeScale) < 0.004) timeScale = 1.0;
+    }
+
+    // Dynamic post-processing bloom pulse on PERFECT strikes, SIXES, Fireworks & Blaze Mode
+    if (bloomPulse > 0.002) {
+      bloomPulse = Math.max(0, bloomPulse - safeDt * 0.78);
+    }
+    const blazeBloom = state.blazeBallsLeft > 0 ? 0.11 : 0;
+    bloomPass.strength = BASE_BLOOM + blazeBloom + bloomPulse;
+
     // Hit-stop freeze frame (still shake & render for maximum crunch!)
-    let simDt = safeDt;
+    let simDt = safeDt * timeScale;
     if (hitStopTimer > 0) {
       hitStopTimer -= safeDt;
       simDt = 0;
@@ -824,11 +1158,11 @@ function init() {
     // Smooth Aim updates
     if (getAimArrowVisible() && simDt > 0) {
       if (keys.left) {
-        state.aimAngle = Math.max(-TIMING.maxAimAngle, state.aimAngle - AIM_SPEED * simDt);
+        state.aimAngle = Math.max(-TIMING.maxAimAngle, state.aimAngle - AIM_SPEED * safeDt);
       } else if (keys.right) {
-        state.aimAngle = Math.min(TIMING.maxAimAngle, state.aimAngle + AIM_SPEED * simDt);
+        state.aimAngle = Math.min(TIMING.maxAimAngle, state.aimAngle + AIM_SPEED * safeDt);
       } else if (pointerMovedRecently) {
-        state.aimAngle += (pointerAimTarget - state.aimAngle) * Math.min(1, simDt * 8);
+        state.aimAngle += (pointerAimTarget - state.aimAngle) * Math.min(1, safeDt * 8);
       }
       batting.setAim(state.aimAngle);
     }
@@ -845,7 +1179,7 @@ function init() {
 
     // Phase state machine
     if (simDt > 0) {
-      phaseTimer += simDt;
+      phaseTimer += state.phase === STATES.WICKET || state.phase === STATES.BALL_DEAD ? safeDt : simDt;
 
       if (state.phase === STATES.READY) {
         if (phaseTimer >= TIMING.readyDelay) {
@@ -920,7 +1254,7 @@ function init() {
         }
 
         particles.updateTrail(ballSystem.state.pos, true, trailColor, {
-          comet: trailComet || (state.shotType === 'loft' && ballSystem.state.vel.y > 7.2),
+          comet: trailComet || state.blazeBallsLeft > 0 || (state.shotType === 'loft' && ballSystem.state.vel.y > 7.2),
         });
 
         const fieldRes = fielding.evaluateHit(ballSystem.state, prevBallPos, simDt, state);
@@ -946,7 +1280,15 @@ function init() {
     stadium.update(safeDt, elapsed);
     stumps.update(simDt);
     bowling.updateMarker(safeDt, elapsed, currentDelivery, state.phase);
-    batting.updateAimArrow(state.aimAngle, state.shotType, getAimArrowVisible(), elapsed, state.phase);
+    batting.updateAimArrow(
+      state.aimAngle,
+      state.shotType,
+      getAimArrowVisible(),
+      elapsed,
+      state.phase,
+      state.bonusZone,
+      state.blazeBallsLeft > 0
+    );
 
     const bowlerReleased =
       state.phase !== STATES.TITLE &&

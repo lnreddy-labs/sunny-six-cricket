@@ -1,17 +1,17 @@
 /**
- * SUNNY SIX — Stylized Arcade Cricket Broadcast HUD
- * Pure vanilla DOM/SVG, zero frameworks, zero per-frame allocations on unchanged fields.
+ * SUNNY SIX — Competitive Broadcast Arcade Cricket HUD
+ * Pure vanilla DOM/SVG, zero frameworks, dirty-checked for 60fps performance.
  *
  * Exports: createHUD(rootEl, bus, config)
- * Returns: {
- *   render(state, extra),
- *   showBanner(text, variant, subtext),
- *   showTiming(label, quality),
- *   updateTimingMeter(progress, active, deliveryLabel),
- *   showMatchOver(state),
- *   hideMatchOver()
- * }
  */
+
+import {
+  getComboMultiplier,
+  getRequiredRunRate,
+  getWinProbability,
+  computeMatchGrade,
+} from '../core/state.js';
+import { getRankInfo, loadLeaderboard } from '../core/storage.js';
 
 const SVG = {
   defend: `
@@ -35,16 +35,13 @@ const SVG = {
   emblem: `
     <svg class="ss-emblem-badge" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <circle cx="32" cy="32" r="29" fill="#ffc83d" fill-opacity="0.18" stroke="#ffc83d" stroke-width="2.5"/>
-      <!-- Sunburst rays -->
       <path d="M32 6v6M32 52v6M6 32h6M52 32h6M13.6 13.6l4.2 4.2M46.2 46.2l4.2 4.2M50.4 13.6l-4.2 4.2M17.8 46.2l-4.2 4.2" stroke="#ffe17d" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
-      <!-- Stylized golden cricket bat -->
       <g transform="rotate(38 30 32)">
         <rect x="27.5" y="10" width="5" height="16" rx="2" fill="#0b1830" stroke="#ffe17d" stroke-width="1.4"/>
         <rect x="28" y="11" width="4" height="5" rx="1" fill="#20c997"/>
         <path d="M23 26.5C23 25.1 24.1 24 25.5 24h9c1.4 0 2.5 1.1 2.5 2.5v22c0 2.8-2.2 5-5 5h-4c-2.8 0-5-2.2-5-5v-22z" fill="url(#batGrad)" stroke="#0b1830" stroke-width="2"/>
         <path d="M30 26v24" stroke="#fff7d1" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
       </g>
-      <!-- Stitched crimson arcade ball -->
       <circle cx="43" cy="21" r="9.5" fill="url(#ballGrad)" stroke="#fff6d6" stroke-width="1.8"/>
       <path d="M36.5 15.5c3.2 2.4 5.8 5 7.5 11.2" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="2 2" stroke-linecap="round"/>
       <defs>
@@ -64,6 +61,15 @@ const SVG = {
   play: `
     <svg class="ss-play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M7 4.8v14.4c0 1.2 1.3 1.9 2.3 1.3l11.2-7.2c.9-.6.9-2 0-2.6L9.3 3.5C8.3 2.9 7 3.6 7 4.8z"/>
+    </svg>
+  `,
+  trophy: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+      <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+      <path d="M6 4h12v5a6 6 0 0 1-12 0V4z" fill="currentColor" fill-opacity="0.2"/>
+      <path d="M12 15v5"/>
+      <path d="M8 20h8"/>
     </svg>
   `,
   soundOn: `
@@ -123,6 +129,14 @@ const DELIVERY_COLORS = {
   YORKER: '#ffc83d',
 };
 
+const BOARD_MODES = [
+  { id: 'super', label: 'Super Over' },
+  { id: 'two', label: '2 Overs' },
+  { id: 'five', label: '5 Overs' },
+  { id: 'survival', label: 'Survival' },
+  { id: 'free', label: 'Free Hit' },
+];
+
 function formatOvers(ballsBowled) {
   const b = Math.max(0, Math.floor(ballsBowled || 0));
   const completed = Math.floor(b / 6);
@@ -136,9 +150,12 @@ function formatTotalOvers(totalBalls) {
   return Number.isInteger(overs) ? String(overs) : overs.toFixed(1);
 }
 
+function formatNumber(n) {
+  return Math.max(0, Math.round(Number(n) || 0)).toLocaleString('en-US');
+}
+
 function classifyBallEntry(entry) {
   if (entry === null || entry === undefined) return { text: '', cls: 'is-empty' };
-
   const raw = typeof entry === 'object'
     ? String(entry.symbol ?? entry.label ?? entry.outcome ?? entry.runs ?? '')
     : String(entry);
@@ -165,9 +182,18 @@ function classifyBallEntry(entry) {
 
 function getAimLabel(angle) {
   const a = Number(angle) || 0;
-  if (a > 0.22) return 'OFF';
-  if (a < -0.22) return 'LEG';
+  if (a > 0.24) return 'OFF';
+  if (a < -0.24) return 'LEG';
   return 'MID';
+}
+
+function getZoneSectorLabel(angle) {
+  const a = Number(angle) || 0;
+  if (a > 0.52) return 'DEEP COVER';
+  if (a > 0.20) return 'LONG OFF';
+  if (a < -0.52) return 'MID-WICKET';
+  if (a < -0.20) return 'LONG ON';
+  return 'STRAIGHT';
 }
 
 function normalizeQuality(quality) {
@@ -181,7 +207,7 @@ function normalizeQuality(quality) {
 
 function normalizeBannerVariant(variant) {
   const v = String(variant || 'info').toLowerCase();
-  if (['six', 'four', 'wicket', 'run', 'dot', 'info'].includes(v)) return v;
+  if (['six', 'four', 'wicket', 'run', 'dot', 'info', 'blaze', 'bullseye'].includes(v)) return v;
   return 'info';
 }
 
@@ -210,17 +236,43 @@ export function createHUD(rootEl, bus, config) {
   };
 
   rootEl.innerHTML = `
+    <!-- 0. Screen-Edge Dopamine Flash & Blaze Aura -->
+    <div class="ss-screen-fx" data-role="screen-fx" aria-hidden="true"></div>
+    <div class="ss-blaze-aura" data-role="blaze-aura" aria-hidden="true"></div>
+
     <!-- 1. Frameless Title Overlay -->
     <section class="ss-title-overlay" data-role="title-overlay" aria-label="Title screen">
+      <div class="ss-title-header-bar">
+        <div class="ss-rank-pill ss-glass" data-role="title-rank-pill" title="Competitive Career Rank">
+          <span class="ss-rank-icon" data-role="title-rank-icon">★</span>
+          <div class="ss-rank-meta">
+            <div class="ss-rank-top">
+              <span class="ss-rank-name" data-role="title-rank-name">STREET ROOKIE</span>
+              <span class="ss-rank-trophies ss-tabular" data-role="title-rank-trophies">0 🏆</span>
+            </div>
+            <div class="ss-rank-track">
+              <div class="ss-rank-fill" data-role="title-rank-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="ss-btn ss-board-trigger ss-glass" data-role="title-board-btn" aria-label="Open Leaderboard">
+          ${SVG.trophy}
+          <span>RIVALS</span>
+        </button>
+      </div>
+
       <div class="ss-title-top">
         <div class="ss-emblem">
           ${SVG.emblem}
           <div class="ss-emblem-text">
-            <span class="ss-emblem-kicker">Pro Stadium Edition</span>
+            <span class="ss-emblem-kicker">Championship Stadium Edition</span>
             <h1 class="ss-emblem-title">SUNNY SIX</h1>
           </div>
         </div>
-        <p class="ss-tagline">Live 3D International Cricket</p>
+        <div class="ss-title-subrow">
+          <p class="ss-tagline">Blaze Mode · 2X Target Zones · Live Rivals</p>
+        </div>
       </div>
 
       <div class="ss-title-actions">
@@ -229,6 +281,7 @@ export function createHUD(rootEl, bus, config) {
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="super">Super Over</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="two">2 Overs</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="five">5 Overs</button>
+            <button type="button" class="ss-btn ss-pill is-mode" data-mode="survival">Survival</button>
             <button type="button" class="ss-btn ss-pill is-mode" data-mode="free">Free Hit</button>
           </div>
           <div class="ss-pill-group" role="group" aria-label="Difficulty">
@@ -239,23 +292,23 @@ export function createHUD(rootEl, bus, config) {
           </div>
         </div>
 
-        <div class="ss-diff-tagline" data-role="diff-tagline">Smooth pace · Balanced swing</div>
+        <div class="ss-diff-tagline" data-role="diff-tagline">Smooth pace · Balanced swing · 1.0x PTS</div>
 
         <button type="button" class="ss-btn ss-play-btn" data-role="play-btn">
           ${SVG.play}
-          <span>PLAY</span>
+          <span>PLAY MATCH</span>
         </button>
 
         <div class="ss-hint-strip" aria-label="Controls">
-          <span>A/D Aim</span>
+          <span><kbd>A</kbd>/<kbd>D</kbd> Aim</span>
           <span class="ss-hint-dot">·</span>
-          <span>SPACE Drive</span>
+          <span><kbd>SPACE</kbd> Drive</span>
           <span class="ss-hint-dot">·</span>
-          <span>W Loft</span>
+          <span><kbd>W</kbd> Loft SIX</span>
           <span class="ss-hint-dot">·</span>
-          <span>S Defend</span>
+          <span><kbd>S</kbd> Defend</span>
           <span class="ss-hint-dot">·</span>
-          <span>Click to Swing</span>
+          <span>Aim Gold Arc = 2X PTS</span>
         </div>
       </div>
     </section>
@@ -263,28 +316,62 @@ export function createHUD(rootEl, bus, config) {
     <!-- 2. In-Game Broadcast HUD -->
     <section class="ss-game-hud is-hidden" data-role="game-hud" aria-label="Match HUD">
       <div class="ss-top-bar">
-        <!-- Scorebug -->
-        <div class="ss-scorebug ss-glass">
-          <div class="ss-score-main-row">
-            <div class="ss-score-left">
-              <div class="ss-score-value ss-tabular" data-role="score">0<span class="ss-score-slash">/</span>0</div>
+        <!-- Left Broadcast Stack: Scorebug + Momentum / Hype Dock -->
+        <div class="ss-left-stack">
+          <div class="ss-scorebug ss-glass" data-role="scorebug">
+            <div class="ss-score-main-row">
+              <div class="ss-score-left">
+                <div class="ss-score-value ss-tabular" data-role="score">0<span class="ss-score-slash">/</span>0</div>
+                <div class="ss-arcade-pts ss-tabular" data-role="arcade-pts">0 PTS</div>
+              </div>
+              <div class="ss-score-meta">
+                <div class="ss-meta-line ss-tabular">
+                  <span class="ss-meta-label">OV</span>
+                  <span data-role="overs">0.0 / 2</span>
+                </div>
+                <div class="ss-meta-rates ss-tabular">
+                  <span class="ss-meta-crr">CRR <b data-role="crr">0.00</b></span>
+                  <span class="ss-meta-rrr is-hidden" data-role="rrr-wrap">RRR <b data-role="rrr">0.00</b></span>
+                </div>
+              </div>
             </div>
-            <div class="ss-score-meta">
-              <div class="ss-meta-line ss-tabular">
-                <span class="ss-meta-label">OV</span>
-                <span data-role="overs">0.0 / 2</span>
+
+            <div class="ss-target-row">
+              <div class="ss-target-pill ss-tabular" data-role="target-pill">NEED 30 OFF 12</div>
+              <button type="button" class="ss-diff-chip" data-role="diff-chip" title="Cycle Difficulty [K]" aria-label="Cycle Difficulty">CHILL</button>
+            </div>
+
+            <!-- Live Win Probability / Rival Pace Bar -->
+            <div class="ss-prob-row" data-role="prob-row">
+              <div class="ss-prob-head">
+                <span class="ss-prob-label" data-role="prob-label">WIN PROB</span>
+                <span class="ss-prob-val ss-tabular" data-role="prob-val">54%</span>
               </div>
-              <div class="ss-meta-line ss-meta-crr ss-tabular">
-                <span class="ss-meta-label">CRR</span>
-                <span data-role="crr">0.00</span>
+              <div class="ss-prob-track">
+                <div class="ss-prob-fill" data-role="prob-fill"></div>
               </div>
+            </div>
+
+            <div class="ss-over-row" data-role="over-row" aria-label="Current over"></div>
+          </div>
+
+          <!-- Momentum: Combo Multiplier, Blaze Hype Meter, & 2X Bonus Zone Radar -->
+          <div class="ss-momentum-dock ss-glass" data-role="momentum-dock">
+            <div class="ss-hype-head">
+              <div class="ss-hype-title-wrap">
+                <span class="ss-hype-flame" aria-hidden="true">🔥</span>
+                <span class="ss-hype-label" data-role="hype-label">BLAZE METER</span>
+              </div>
+              <span class="ss-combo-pill ss-tabular" data-role="combo-pill">x1</span>
+            </div>
+            <div class="ss-hype-track">
+              <div class="ss-hype-fill" data-role="hype-fill"></div>
+            </div>
+            <div class="ss-zone-row" data-role="zone-row">
+              <span class="ss-zone-dot"></span>
+              <span class="ss-zone-text" data-role="zone-text">2X ZONE · LONG OFF</span>
             </div>
           </div>
-          <div class="ss-target-row" style="display:flex;align-items:center;gap:6px;">
-            <div class="ss-target-pill ss-tabular" data-role="target-pill">NEED 28 OFF 12</div>
-            <button type="button" class="ss-diff-chip" data-role="diff-chip" title="Cycle Difficulty [K]" aria-label="Cycle Difficulty">CHILL</button>
-          </div>
-          <div class="ss-over-row" data-role="over-row" aria-label="Current over"></div>
         </div>
 
         <!-- Top-Right Icon Controls -->
@@ -297,6 +384,9 @@ export function createHUD(rootEl, bus, config) {
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-wagon" title="Wagon Wheel [H]" aria-label="Toggle Wagon Wheel">
             ${SVG.wagon}
+          </button>
+          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-board" title="Leaderboard [B]" aria-label="Leaderboard">
+            ${SVG.trophy}
           </button>
           <button type="button" class="ss-btn ss-icon-btn" data-role="btn-lighting" title="Time of Day [L]" aria-label="Cycle Time of Day">
             ${SVG.lighting}
@@ -320,13 +410,17 @@ export function createHUD(rootEl, bus, config) {
         </div>
       </div>
 
-      <!-- Celebratory Arcade Banner -->
+      <!-- Celebratory Arcade Banner + Commentary -->
       <div class="ss-banner-layer" aria-live="polite">
         <div class="ss-banner variant-info" data-role="banner">
           <div class="ss-banner-main" data-role="banner-main"></div>
           <div class="ss-banner-sub" data-role="banner-sub"></div>
         </div>
+        <div class="ss-commentary-pill" data-role="commentary"></div>
       </div>
+
+      <!-- Floating Dopamine Score Popups -->
+      <div class="ss-popup-layer" data-role="popup-layer" aria-hidden="true"></div>
 
       <!-- Bottom-Center Dock -->
       <div class="ss-bottom-dock">
@@ -338,7 +432,7 @@ export function createHUD(rootEl, bus, config) {
           <div class="ss-ready-pill is-hidden" data-role="ready-pill" aria-live="polite">
             <div class="ss-ready-row">
               <span class="ss-ready-dot"></span>
-              <span class="ss-ready-label">AIM &amp; SELECT SHOT</span>
+              <span class="ss-ready-label" data-role="ready-label">AIM FOR GOLD ZONE &amp; PICK SHOT</span>
               <span class="ss-ready-time ss-tabular" data-role="ready-time"></span>
             </div>
             <div class="ss-ready-track">
@@ -402,9 +496,29 @@ export function createHUD(rootEl, bus, config) {
     <!-- 3. Match Over Summary Card -->
     <div class="ss-modal-backdrop is-hidden" data-role="match-over-backdrop" role="dialog" aria-modal="true" aria-label="Match Summary">
       <div class="ss-summary-card" data-role="summary-card">
-        <div class="ss-summary-ribbon" data-role="summary-ribbon">INNINGS COMPLETE</div>
+        <div class="ss-summary-top-row">
+          <div class="ss-summary-ribbon" data-role="summary-ribbon">INNINGS COMPLETE</div>
+          <div class="ss-grade-stamp" data-role="grade-stamp">S</div>
+        </div>
+
         <h2 class="ss-summary-title" data-role="summary-title">VICTORY!</h2>
         <p class="ss-summary-sub" data-role="summary-sub"></p>
+
+        <div class="ss-summary-rewards" data-role="summary-rewards">
+          <div class="ss-reward-chip is-pts ss-tabular" data-role="reward-pts">0 PTS</div>
+          <div class="ss-reward-chip is-trophy ss-tabular" data-role="reward-trophy">+0 🏆</div>
+          <div class="ss-reward-chip is-record is-hidden" data-role="reward-record">NEW RECORD!</div>
+        </div>
+
+        <div class="ss-summary-rank-bar" data-role="summary-rank-bar">
+          <div class="ss-rank-bar-head">
+            <span data-role="summary-rank-name">STREET ROOKIE</span>
+            <span class="ss-tabular" data-role="summary-rank-next">0 / 250 🏆</span>
+          </div>
+          <div class="ss-rank-track is-lg">
+            <div class="ss-rank-fill" data-role="summary-rank-fill"></div>
+          </div>
+        </div>
 
         <div class="ss-stats-grid">
           <div class="ss-stat-box">
@@ -428,14 +542,38 @@ export function createHUD(rootEl, bus, config) {
             <span class="ss-stat-val ss-tabular is-gold" data-role="stat-best">—</span>
           </div>
           <div class="ss-stat-box">
-            <span class="ss-stat-label" data-role="stat-extra-label">Run Rate</span>
-            <span class="ss-stat-val ss-tabular" data-role="stat-extra">0.00</span>
+            <span class="ss-stat-label" data-role="stat-extra-label">2X Zones</span>
+            <span class="ss-stat-val ss-tabular" data-role="stat-extra">0</span>
           </div>
         </div>
 
         <div class="ss-summary-actions">
           <button type="button" class="ss-btn ss-action-btn is-primary" data-role="summary-play-btn">Play Again</button>
+          <button type="button" class="ss-btn ss-action-btn is-board" data-role="summary-board-btn">Rivals</button>
           <button type="button" class="ss-btn ss-action-btn is-secondary" data-role="summary-menu-btn">Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Competitive Rival Leaderboard Modal -->
+    <div class="ss-modal-backdrop is-hidden" data-role="board-backdrop" role="dialog" aria-modal="true" aria-label="Rival Leaderboard">
+      <div class="ss-board-card">
+        <div class="ss-board-head">
+          <div>
+            <div class="ss-board-kicker">COMPETITIVE RANKINGS</div>
+            <h2 class="ss-board-title">STADIUM RIVALS</h2>
+          </div>
+          <button type="button" class="ss-btn ss-board-close" data-role="board-close" aria-label="Close Leaderboard">×</button>
+        </div>
+
+        <div class="ss-board-tabs" data-role="board-tabs" role="tablist">
+          ${BOARD_MODES.map((m) => `<button type="button" class="ss-btn ss-board-tab" data-board-mode="${m.id}" role="tab">${m.label}</button>`).join('')}
+        </div>
+
+        <div class="ss-board-list" data-role="board-list"></div>
+
+        <div class="ss-board-foot" data-role="board-foot">
+          Beat rivals by chaining combos, hitting 2X Bonus Zones, and playing Pro/Legend!
         </div>
       </div>
     </div>
@@ -444,7 +582,16 @@ export function createHUD(rootEl, bus, config) {
   // Query cached refs
   const q = (sel) => rootEl.querySelector(sel);
   const el = {
+    screenFx: q('[data-role="screen-fx"]'),
+    blazeAura: q('[data-role="blaze-aura"]'),
+
     titleOverlay: q('[data-role="title-overlay"]'),
+    titleRankIcon: q('[data-role="title-rank-icon"]'),
+    titleRankName: q('[data-role="title-rank-name"]'),
+    titleRankTrophies: q('[data-role="title-rank-trophies"]'),
+    titleRankFill: q('[data-role="title-rank-fill"]'),
+    titleBoardBtn: q('[data-role="title-board-btn"]'),
+
     gameHud: q('[data-role="game-hud"]'),
     playBtn: q('[data-role="play-btn"]'),
     modeBtns: Array.from(rootEl.querySelectorAll('.ss-pill.is-mode')),
@@ -452,15 +599,31 @@ export function createHUD(rootEl, bus, config) {
     diffTagline: q('[data-role="diff-tagline"]'),
     diffChip: q('[data-role="diff-chip"]'),
 
+    scorebug: q('[data-role="scorebug"]'),
     score: q('[data-role="score"]'),
+    arcadePts: q('[data-role="arcade-pts"]'),
     overs: q('[data-role="overs"]'),
     crr: q('[data-role="crr"]'),
+    rrrWrap: q('[data-role="rrr-wrap"]'),
+    rrr: q('[data-role="rrr"]'),
     targetPill: q('[data-role="target-pill"]'),
+    probRow: q('[data-role="prob-row"]'),
+    probLabel: q('[data-role="prob-label"]'),
+    probVal: q('[data-role="prob-val"]'),
+    probFill: q('[data-role="prob-fill"]'),
     overRow: q('[data-role="over-row"]'),
+
+    momentumDock: q('[data-role="momentum-dock"]'),
+    hypeLabel: q('[data-role="hype-label"]'),
+    comboPill: q('[data-role="combo-pill"]'),
+    hypeFill: q('[data-role="hype-fill"]'),
+    zoneRow: q('[data-role="zone-row"]'),
+    zoneText: q('[data-role="zone-text"]'),
 
     btnMute: q('[data-role="btn-mute"]'),
     btnCamera: q('[data-role="btn-camera"]'),
     btnWagon: q('[data-role="btn-wagon"]'),
+    btnBoard: q('[data-role="btn-board"]'),
     btnLighting: q('[data-role="btn-lighting"]'),
     btnRestart: q('[data-role="btn-restart"]'),
     btnMenu: q('[data-role="btn-menu"]'),
@@ -472,9 +635,12 @@ export function createHUD(rootEl, bus, config) {
     banner: q('[data-role="banner"]'),
     bannerMain: q('[data-role="banner-main"]'),
     bannerSub: q('[data-role="banner-sub"]'),
+    commentary: q('[data-role="commentary"]'),
+    popupLayer: q('[data-role="popup-layer"]'),
 
     timingBadge: q('[data-role="timing-badge"]'),
     readyPill: q('[data-role="ready-pill"]'),
+    readyLabel: q('[data-role="ready-label"]'),
     readyTime: q('[data-role="ready-time"]'),
     readyFill: q('[data-role="ready-fill"]'),
     timingMeter: q('[data-role="timing-meter"]'),
@@ -495,8 +661,15 @@ export function createHUD(rootEl, bus, config) {
     matchOverBackdrop: q('[data-role="match-over-backdrop"]'),
     summaryCard: q('[data-role="summary-card"]'),
     summaryRibbon: q('[data-role="summary-ribbon"]'),
+    gradeStamp: q('[data-role="grade-stamp"]'),
     summaryTitle: q('[data-role="summary-title"]'),
     summarySub: q('[data-role="summary-sub"]'),
+    rewardPts: q('[data-role="reward-pts"]'),
+    rewardTrophy: q('[data-role="reward-trophy"]'),
+    rewardRecord: q('[data-role="reward-record"]'),
+    summaryRankName: q('[data-role="summary-rank-name"]'),
+    summaryRankNext: q('[data-role="summary-rank-next"]'),
+    summaryRankFill: q('[data-role="summary-rank-fill"]'),
     statScore: q('[data-role="stat-score"]'),
     statOvers: q('[data-role="stat-overs"]'),
     statSr: q('[data-role="stat-sr"]'),
@@ -505,53 +678,82 @@ export function createHUD(rootEl, bus, config) {
     statExtraLabel: q('[data-role="stat-extra-label"]'),
     statExtra: q('[data-role="stat-extra"]'),
     summaryPlayBtn: q('[data-role="summary-play-btn"]'),
+    summaryBoardBtn: q('[data-role="summary-board-btn"]'),
     summaryMenuBtn: q('[data-role="summary-menu-btn"]'),
+
+    boardBackdrop: q('[data-role="board-backdrop"]'),
+    boardClose: q('[data-role="board-close"]'),
+    boardTabs: Array.from(rootEl.querySelectorAll('.ss-board-tab')),
+    boardList: q('[data-role="board-list"]'),
   };
 
   // Wire interactive events
   el.playBtn.addEventListener('click', stopAndEmit(bus, 'ui:play'));
   el.summaryPlayBtn.addEventListener('click', stopAndEmit(bus, 'ui:play'));
   el.summaryMenuBtn.addEventListener('click', stopAndEmit(bus, 'ui:menu'));
+  el.summaryBoardBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    showLeaderboard(activeBoardMode);
+  });
+  el.titleBoardBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    showLeaderboard(activeBoardMode);
+  });
+  el.btnBoard.addEventListener('click', stopAndEmit(bus, 'ui:toggleLeaderboard'));
+
+  el.boardClose.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    hideLeaderboard();
+  });
+  el.boardBackdrop.addEventListener('click', (ev) => {
+    if (ev.target === el.boardBackdrop) hideLeaderboard();
+  });
+  el.boardTabs.forEach((tab) => {
+    tab.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      renderLeaderboardMode(tab.dataset.boardMode);
+    });
+  });
 
   el.btnMute.addEventListener('click', stopAndEmit(bus, 'ui:toggleMute'));
   el.btnCamera.addEventListener('click', stopAndEmit(bus, 'ui:toggleCamera'));
-  if (el.btnWagon) {
-    el.btnWagon.addEventListener('click', stopAndEmit(bus, 'ui:toggleWagonWheel'));
-  }
-  if (el.btnLighting) {
-    el.btnLighting.addEventListener('click', stopAndEmit(bus, 'ui:toggleLighting'));
-  }
+  if (el.btnWagon) el.btnWagon.addEventListener('click', stopAndEmit(bus, 'ui:toggleWagonWheel'));
+  if (el.btnLighting) el.btnLighting.addEventListener('click', stopAndEmit(bus, 'ui:toggleLighting'));
   el.btnRestart.addEventListener('click', stopAndEmit(bus, 'ui:restart'));
   el.btnMenu.addEventListener('click', stopAndEmit(bus, 'ui:menu'));
 
   el.modeBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:mode', btn.dataset.mode));
   });
-
   el.diffBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:difficulty', btn.dataset.diff));
   });
-  if (el.diffChip) {
-    el.diffChip.addEventListener('click', stopAndEmit(bus, 'ui:cycleDifficulty'));
-  }
-
+  if (el.diffChip) el.diffChip.addEventListener('click', stopAndEmit(bus, 'ui:cycleDifficulty'));
   el.shotBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:shotType', btn.dataset.shot));
   });
 
-  // Prevent pointerdown on buttons/cards from bubbling to canvas swing listeners
   rootEl.addEventListener('pointerdown', (ev) => {
-    if (ev.target.closest('.ss-btn, .ss-summary-card, .ss-pill-group, .ss-controls-bar')) {
+    if (ev.target.closest('.ss-btn, .ss-summary-card, .ss-board-card, .ss-pill-group, .ss-controls-bar')) {
       ev.stopPropagation();
     }
   });
 
-  // Dirty-check caches for zero-thrash 60fps render()
+  // Dirty-check caches
   let lastScoreKey = '';
+  let lastScoreNum = 0;
+  let lastArcadePts = -1;
   let lastOversKey = '';
   let lastCrrKey = '';
+  let lastRrrKey = '';
   let lastTargetKey = '';
+  let lastProbKey = '';
   let lastOverHistoryKey = '';
+  let lastHypeKey = '';
+  let lastComboVal = 1;
+  let lastZoneKey = '';
+  let lastBlazeActive = false;
+  let lastClutchActive = false;
   let lastMuted = null;
   let lastCameraMode = null;
   let lastDeliveryKey = '';
@@ -563,17 +765,102 @@ export function createHUD(rootEl, bus, config) {
   let lastGhostKey = '';
   let lastReadyVisible = null;
   let lastReadyTimeText = '';
+  let activeBoardMode = 'two';
+  let boardVisible = false;
   let bannerTimer = null;
   let timingTimer = null;
+  let flashTimer = null;
   let matchOverVisible = false;
+
+  function setCareerProfile(careerStats) {
+    const info = getRankInfo(careerStats?.trophies || 0);
+    el.titleRankIcon.textContent = info.current.icon;
+    el.titleRankIcon.style.color = info.current.color;
+    el.titleRankName.textContent = info.current.title.toUpperCase();
+    el.titleRankTrophies.textContent = `${formatNumber(info.trophies)} 🏆`;
+    el.titleRankFill.style.transform = `scaleX(${info.progress.toFixed(4)})`;
+    el.titleRankFill.style.background = `linear-gradient(90deg, ${info.current.color}, #ffe17d)`;
+  }
+
+  function renderLeaderboardMode(mode = 'two') {
+    activeBoardMode = mode || 'two';
+    el.boardTabs.forEach((tab) => {
+      const active = tab.dataset.boardMode === activeBoardMode;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    const list = loadLeaderboard(activeBoardMode);
+    el.boardList.textContent = '';
+
+    list.forEach((row, idx) => {
+      const item = document.createElement('div');
+      item.className = `ss-board-row ${row.isPlayer ? 'is-player' : ''} ${idx < 3 ? `is-top-${idx + 1}` : ''}`;
+      item.innerHTML = `
+        <span class="ss-board-rank ss-tabular">#${idx + 1}</span>
+        <div class="ss-board-name-wrap">
+          <span class="ss-board-name">${row.name}</span>
+          <span class="ss-board-diff d-${row.diff}">${String(row.diff || 'chill').toUpperCase()}</span>
+        </div>
+        <span class="ss-board-runs ss-tabular">${row.runs} <small>R</small></span>
+        <span class="ss-board-sr ss-tabular">SR ${Number(row.sr || 0).toFixed(0)}</span>
+        <span class="ss-board-pts ss-tabular">${formatNumber(row.points)} <small>PTS</small></span>
+      `;
+      el.boardList.appendChild(item);
+    });
+  }
+
+  function showLeaderboard(mode) {
+    renderLeaderboardMode(mode || activeBoardMode);
+    boardVisible = true;
+    el.boardBackdrop.classList.remove('is-hidden');
+  }
+
+  function hideLeaderboard() {
+    boardVisible = false;
+    el.boardBackdrop.classList.add('is-hidden');
+  }
+
+  function toggleLeaderboard(mode) {
+    if (boardVisible) hideLeaderboard();
+    else showLeaderboard(mode);
+  }
+
+  function flashScreen(variant = 'six') {
+    if (flashTimer) {
+      clearTimeout(flashTimer);
+      flashTimer = null;
+    }
+    el.screenFx.className = `ss-screen-fx fx-${variant}`;
+    void el.screenFx.offsetWidth;
+    el.screenFx.classList.add('is-active');
+    flashTimer = setTimeout(() => {
+      el.screenFx.classList.remove('is-active');
+      flashTimer = null;
+    }, 680);
+  }
+
+  function showPopup(text, variant = 'gold') {
+    if (!text) return;
+    const node = document.createElement('div');
+    node.className = `ss-float-popup pop-${variant}`;
+    node.textContent = String(text);
+    // Slight horizontal jitter so stacked popups don't overlap identically
+    const jitterX = Math.round((Math.random() - 0.5) * 86);
+    node.style.setProperty('--pop-x', `${jitterX}px`);
+    el.popupLayer.appendChild(node);
+    setTimeout(() => {
+      node.remove();
+    }, 1350);
+  }
 
   function hideMatchOver() {
     matchOverVisible = false;
     el.matchOverBackdrop.classList.add('is-hidden');
   }
 
-  function showMatchOver(state = {}) {
+  function showMatchOver(state = {}, meta = {}) {
     const score = state.score ?? 0;
+    const arcadeScore = state.arcadeScore ?? 0;
     const wickets = state.wickets ?? 0;
     const balls = state.ballsBowled ?? 0;
     const totalBalls = state.totalBalls ?? 0;
@@ -586,42 +873,66 @@ export function createHUD(rootEl, bus, config) {
     const bestSpeed = Math.round(stats.bestShotSpeed ?? 0);
 
     const strikeRate = balls > 0 ? ((score / balls) * 100).toFixed(1) : '0.0';
-    const runRate = balls > 0 ? ((score / balls) * 6).toFixed(2) : '0.00';
+    const gradeInfo = computeMatchGrade(state);
+    activeBoardMode = mode;
 
     el.summaryCard.classList.remove('is-win', 'is-loss', 'is-free');
+    el.gradeStamp.textContent = gradeInfo.grade;
+    el.gradeStamp.style.color = gradeInfo.color;
+    el.gradeStamp.style.borderColor = `${gradeInfo.color}99`;
 
     if (mode === 'free') {
       el.summaryCard.classList.add('is-free');
       el.summaryRibbon.textContent = 'FREE HIT SESSION';
       el.summaryTitle.textContent = `${score} RUNS!`;
       el.summarySub.textContent = balls > 0
-        ? `Smoked across ${formatOvers(balls)} overs`
+        ? `${gradeInfo.label} · ${formatOvers(balls)} overs`
         : 'Ready for another net session';
-      el.statExtraLabel.textContent = 'Best Streak';
-      el.statExtra.textContent = String(stats.bestStreak ?? stats.streak ?? 0);
+    } else if (mode === 'survival') {
+      el.summaryCard.classList.add(score >= 30 ? 'is-win' : 'is-free');
+      el.summaryRibbon.textContent = 'SURVIVAL KNOCK';
+      el.summaryTitle.textContent = `${score} RUNS!`;
+      el.summarySub.textContent = `${gradeInfo.label} · Survived ${balls} ball${balls === 1 ? '' : 's'}`;
     } else if (state.won === true || (target > 0 && score >= target)) {
       el.summaryCard.classList.add('is-win');
       const wktsLeft = Number.isFinite(state.maxWickets) ? Math.max(0, state.maxWickets - wickets) : Math.max(0, 5 - wickets);
       const ballsLeft = Number.isFinite(totalBalls) ? Math.max(0, totalBalls - balls) : 0;
-      el.summaryRibbon.textContent = 'MATCH WON';
-      el.summaryTitle.textContent = 'VICTORY!';
+      el.summaryRibbon.textContent = `VICTORY · ${gradeInfo.label}`;
+      el.summaryTitle.textContent = 'CHASE COMPLETE!';
       el.summarySub.textContent = `Chased ${target} with ${wktsLeft} wkt${wktsLeft === 1 ? '' : 's'} & ${ballsLeft} ball${ballsLeft === 1 ? '' : 's'} left`;
-      el.statExtraLabel.textContent = 'Run Rate';
-      el.statExtra.textContent = runRate;
     } else {
       el.summaryCard.classList.add('is-loss');
       const shortBy = target > 0 ? Math.max(1, target - score) : 0;
-      el.summaryRibbon.textContent = 'MATCH OVER';
-      el.summaryTitle.textContent = shortBy > 0 ? 'SO CLOSE!' : 'INNINGS OVER';
+      el.summaryRibbon.textContent = `MATCH OVER · ${gradeInfo.label}`;
+      el.summaryTitle.textContent = shortBy <= 4 && shortBy > 0 ? 'HEARTBREAKER!' : 'INNINGS OVER';
       el.summarySub.textContent = shortBy > 0
         ? `Fell short of ${target} by ${shortBy} run${shortBy === 1 ? '' : 's'}`
         : `Finished on ${score}/${wickets}`;
-      el.statExtraLabel.textContent = 'Target';
-      el.statExtra.textContent = target > 0 ? String(target) : runRate;
     }
 
+    el.rewardPts.textContent = `${formatNumber(arcadeScore)} PTS`;
+    el.rewardTrophy.textContent = `+${formatNumber(meta.trophyGain ?? 0)} 🏆`;
+
+    let badgeText = '';
+    if (meta.boardRank === 1) badgeText = '#1 ON BOARD!';
+    else if (meta.rankUp) badgeText = 'RANK UP!';
+    else if (meta.isNewBestScore || meta.isNewBestArcade) badgeText = 'NEW RECORD!';
+    else if (meta.boardRank && meta.boardRank <= 3) badgeText = `TOP #${meta.boardRank} FINISH!`;
+
+    el.rewardRecord.textContent = badgeText;
+    el.rewardRecord.classList.toggle('is-hidden', !badgeText);
+
+    const career = meta.careerStats || {};
+    const rankInfo = getRankInfo(career.trophies || 0);
+    el.summaryRankName.textContent = `${rankInfo.current.icon} ${rankInfo.current.title.toUpperCase()}`;
+    el.summaryRankNext.textContent = rankInfo.next
+      ? `${formatNumber(rankInfo.trophies)} / ${formatNumber(rankInfo.next.minTrophies)} 🏆`
+      : `${formatNumber(rankInfo.trophies)} 🏆 MAX RANK`;
+    el.summaryRankFill.style.transform = `scaleX(${rankInfo.progress.toFixed(4)})`;
+    el.summaryRankFill.style.background = `linear-gradient(90deg, ${rankInfo.current.color}, #ffe17d)`;
+
     el.statScore.textContent = `${score}/${wickets}`;
-    el.statOvers.textContent = totalBalls > 0 && mode !== 'free'
+    el.statOvers.textContent = totalBalls > 0 && Number.isFinite(totalBalls)
       ? `${formatOvers(balls)} / ${formatTotalOvers(totalBalls)}`
       : formatOvers(balls);
     el.statSr.textContent = strikeRate;
@@ -629,12 +940,14 @@ export function createHUD(rootEl, bus, config) {
     el.statBest.textContent = bestDist > 0
       ? `${bestDist}m`
       : (bestSpeed > 0 ? `${bestSpeed} kph` : '—');
+    el.statExtraLabel.textContent = '2X Zones';
+    el.statExtra.textContent = String(stats.bullseyeHits ?? 0);
 
     matchOverVisible = true;
     el.matchOverBackdrop.classList.remove('is-hidden');
   }
 
-  function showBanner(text, variant = 'info', subtext = '') {
+  function showBanner(text, variant = 'info', subtext = '', commentary = '') {
     const cleanVariant = normalizeBannerVariant(variant);
     if (bannerTimer) {
       clearTimeout(bannerTimer);
@@ -643,13 +956,24 @@ export function createHUD(rootEl, bus, config) {
     el.bannerMain.textContent = String(text ?? '');
     el.bannerSub.textContent = subtext ? String(subtext) : '';
     el.banner.className = `ss-banner variant-${cleanVariant}`;
-    // Force reflow so rapid consecutive banners replay their pop animation
     void el.banner.offsetWidth;
     el.banner.classList.add('is-visible');
+
+    if (commentary) {
+      el.commentary.textContent = String(commentary);
+      el.commentary.classList.remove('is-visible');
+      void el.commentary.offsetWidth;
+      el.commentary.classList.add('is-visible');
+    } else {
+      el.commentary.classList.remove('is-visible');
+      el.commentary.textContent = '';
+    }
+
     bannerTimer = setTimeout(() => {
       el.banner.classList.remove('is-visible');
+      el.commentary.classList.remove('is-visible');
       bannerTimer = null;
-    }, 2050);
+    }, 2150);
   }
 
   function showTiming(label, quality, offsetMs) {
@@ -775,7 +1099,8 @@ export function createHUD(rootEl, bus, config) {
     for (let i = 0; i < slotCount; i++) {
       const chip = document.createElement('span');
       const { text, cls } = i < list.length ? classifyBallEntry(list[i]) : { text: '', cls: 'is-empty' };
-      chip.className = `ss-ball-chip ss-tabular ${cls}`;
+      const isNewest = i === list.length - 1;
+      chip.className = `ss-ball-chip ss-tabular ${cls}${isNewest ? ' is-fresh' : ''}`;
       chip.textContent = text;
       frag.appendChild(chip);
     }
@@ -795,9 +1120,10 @@ export function createHUD(rootEl, bus, config) {
       hideMatchOver();
     }
 
-    // Mode & Difficulty pill active states
     const mode = state.mode || 'two';
     const difficulty = state.difficulty || 'chill';
+    activeBoardMode = mode;
+
     el.modeBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.mode === mode);
     });
@@ -806,13 +1132,22 @@ export function createHUD(rootEl, bus, config) {
     });
     const diffCfg = config?.DIFFICULTY?.[difficulty];
     if (el.diffTagline && diffCfg) {
-      el.diffTagline.textContent = diffCfg.tagline || diffCfg.label || difficulty;
+      const modeTarget = state.target && Number.isFinite(state.target) ? `TARGET ${state.target} · ` : mode === 'survival' ? '1 WKT · ENDLESS · ' : '';
+      el.diffTagline.textContent = `${modeTarget}${diffCfg.tagline || diffCfg.label || difficulty}`;
       el.diffTagline.style.borderColor = `${diffCfg.color || '#38bdf8'}66`;
     }
     if (el.diffChip && diffCfg) {
       el.diffChip.textContent = (diffCfg.label || difficulty).toUpperCase();
       el.diffChip.style.setProperty('--diff-dot', diffCfg.color || '#38bdf8');
       el.diffChip.style.borderColor = `${diffCfg.color || '#38bdf8'}66`;
+    }
+
+    // Blaze screen aura (hidden on title)
+    const isBlaze = !isTitle && (state.blazeBallsLeft || 0) > 0;
+    if (isBlaze !== lastBlazeActive) {
+      lastBlazeActive = isBlaze;
+      el.blazeAura.classList.toggle('is-active', isBlaze);
+      el.momentumDock.classList.toggle('is-blaze', isBlaze);
     }
 
     if (isTitle) return;
@@ -822,13 +1157,26 @@ export function createHUD(rootEl, bus, config) {
     const wickets = state.wickets ?? 0;
     const scoreKey = `${score}/${wickets}`;
     if (scoreKey !== lastScoreKey) {
+      const scored = score > lastScoreNum;
+      lastScoreNum = score;
       lastScoreKey = scoreKey;
       el.score.innerHTML = `${score}<span class="ss-score-slash">/</span>${wickets}`;
+      if (scored) {
+        el.score.classList.remove('is-bump');
+        void el.score.offsetWidth;
+        el.score.classList.add('is-bump');
+      }
+    }
+
+    const pts = Math.round(state.arcadeScore ?? 0);
+    if (pts !== lastArcadePts) {
+      lastArcadePts = pts;
+      el.arcadePts.textContent = `${formatNumber(pts)} PTS`;
     }
 
     const balls = state.ballsBowled ?? 0;
     const totalBalls = state.totalBalls ?? 0;
-    const oversText = totalBalls > 0 && mode !== 'free'
+    const oversText = totalBalls > 0 && Number.isFinite(totalBalls)
       ? `${formatOvers(balls)} / ${formatTotalOvers(totalBalls)}`
       : formatOvers(balls);
     if (oversText !== lastOversKey) {
@@ -842,20 +1190,40 @@ export function createHUD(rootEl, bus, config) {
       el.crr.textContent = crrText;
     }
 
+    const rrrNum = getRequiredRunRate(state);
+    const rrrKey = rrrNum != null ? rrrNum.toFixed(2) : '';
+    if (rrrKey !== lastRrrKey) {
+      lastRrrKey = rrrKey;
+      el.rrrWrap.classList.toggle('is-hidden', !rrrKey);
+      if (rrrKey) el.rrr.textContent = rrrKey;
+    }
+
+    const isClutch = Boolean(state.isClutch);
+    if (isClutch !== lastClutchActive) {
+      lastClutchActive = isClutch;
+      el.scorebug.classList.toggle('is-clutch', isClutch);
+    }
+
     const target = state.target ?? 0;
     let targetText = '';
     let targetCls = 'ss-target-pill ss-tabular';
-    if (mode === 'free' || target <= 0) {
+    if (mode === 'free') {
       const streak = state.stats?.streak ?? 0;
-      targetText = streak > 1 ? `FREE HIT · STREAK ${streak}` : 'FREE HIT MODE';
+      targetText = streak > 1 ? `FREE HIT · ${streak} STREAK` : 'FREE HIT MODE';
       targetCls += ' is-free';
-    } else if (score >= target) {
+    } else if (mode === 'survival') {
+      targetText = isClutch ? 'SURVIVAL · ON FIRE!' : 'SURVIVAL · 1 WICKET';
+      targetCls += isClutch ? ' is-clutch' : ' is-free';
+    } else if (target > 0 && score >= target) {
       targetText = 'TARGET CHASED!';
       targetCls += ' is-won';
     } else {
       const needRuns = Math.max(0, target - score);
       const ballsLeft = Math.max(0, totalBalls - balls);
-      targetText = `NEED ${needRuns} OFF ${ballsLeft}`;
+      targetText = isClutch
+        ? `CLUTCH · NEED ${needRuns} OFF ${ballsLeft}`
+        : `NEED ${needRuns} OFF ${ballsLeft}`;
+      if (isClutch) targetCls += ' is-clutch';
     }
     const targetKey = `${targetCls}|${targetText}`;
     if (targetKey !== lastTargetKey) {
@@ -864,7 +1232,77 @@ export function createHUD(rootEl, bus, config) {
       el.targetPill.textContent = targetText;
     }
 
+    // Win probability (chase modes) or Next Rival Pace (Survival/Free Hit)
+    const winProb = getWinProbability(state);
+    if (winProb != null) {
+      const pKey = `prob|${winProb}`;
+      if (pKey !== lastProbKey) {
+        lastProbKey = pKey;
+        el.probRow.classList.remove('is-hidden');
+        el.probLabel.textContent = 'WIN PROB';
+        el.probVal.textContent = `${winProb}%`;
+        el.probFill.style.transform = `scaleX(${(winProb / 100).toFixed(3)})`;
+        el.probFill.className = `ss-prob-fill ${winProb >= 62 ? 'is-high' : winProb <= 34 ? 'is-low' : 'is-mid'}`;
+      }
+    } else {
+      const rival = extra?.nextRival || null;
+      const pKey = rival ? `rival|${rival.name}|${rival.points}|${pts}` : 'rival|top';
+      if (pKey !== lastProbKey) {
+        lastProbKey = pKey;
+        el.probRow.classList.remove('is-hidden');
+        if (rival) {
+          const pct = Math.max(0.05, Math.min(1, pts / Math.max(1, rival.points)));
+          el.probLabel.textContent = `NEXT: ${rival.name}`;
+          el.probVal.textContent = `${formatNumber(Math.max(0, rival.points - pts))} PTS`;
+          el.probFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+          el.probFill.className = 'ss-prob-fill is-rival';
+        } else {
+          el.probLabel.textContent = 'LEADERBOARD';
+          el.probVal.textContent = '#1 PACE 👑';
+          el.probFill.style.transform = 'scaleX(1)';
+          el.probFill.className = 'ss-prob-fill is-high';
+        }
+      }
+    }
+
     renderOverChips(state.currentOverHistory);
+
+    // Hype / Blaze Meter & Combo Multiplier
+    const hypeVal = isBlaze ? 100 : Math.max(0, Math.min(100, Math.round(state.hype || 0)));
+    const mult = getComboMultiplier(state) * (isBlaze ? 2 : 1);
+    const blazeLeft = state.blazeBallsLeft || 0;
+    const hypeKey = `${hypeVal}|${mult}|${blazeLeft}`;
+    if (hypeKey !== lastHypeKey) {
+      lastHypeKey = hypeKey;
+      el.hypeFill.style.transform = `scaleX(${(hypeVal / 100).toFixed(3)})`;
+      el.hypeLabel.textContent = isBlaze
+        ? `BLAZE MODE · ${blazeLeft} BALL${blazeLeft === 1 ? '' : 'S'}`
+        : `BLAZE ${hypeVal}%`;
+      el.comboPill.textContent = `x${mult}`;
+      el.comboPill.className = `ss-combo-pill ss-tabular ${mult >= 4 ? 'is-max' : mult >= 2 ? 'is-hot' : ''}`;
+      if (mult > lastComboVal) {
+        el.comboPill.classList.remove('is-pop');
+        void el.comboPill.offsetWidth;
+        el.comboPill.classList.add('is-pop');
+      }
+      lastComboVal = mult;
+    }
+
+    // 2X Bonus Zone lock indicator
+    const bz = state.bonusZone;
+    const zoneActive = Boolean(bz && bz.active);
+    const zoneAimTarget = typeof bz?.aimCenter === 'number' ? bz.aimCenter : (bz?.centerAngle || 0);
+    const lockedOn = zoneActive && Math.abs((state.aimAngle || 0) - zoneAimTarget) <= (bz.halfWidth || 0.28);
+    const sectorName = zoneActive ? getZoneSectorLabel(bz.centerAngle) : '';
+    const zKey = `${zoneActive}|${lockedOn}|${sectorName}`;
+    if (zKey !== lastZoneKey) {
+      lastZoneKey = zKey;
+      el.zoneRow.classList.toggle('is-hidden', !zoneActive);
+      el.zoneRow.classList.toggle('is-locked', lockedOn);
+      el.zoneText.textContent = lockedOn
+        ? `LOCKED ON 2X · ${sectorName}!`
+        : `2X ZONE · ${sectorName}`;
+    }
 
     // Top-right mute & camera icon states
     const muted = Boolean(state.muted);
@@ -910,7 +1348,7 @@ export function createHUD(rootEl, bus, config) {
       });
     }
 
-    // Aim indicator needle (-maxAimAngle..+maxAimAngle rad mapped to -65..+65 deg)
+    // Aim indicator needle
     const maxAim = config?.TIMING?.maxAimAngle || 1.15;
     const aimAngle = Number(state.aimAngle) || 0;
     const deg = Math.max(-68, Math.min(68, (aimAngle / maxAim) * 65));
@@ -922,7 +1360,7 @@ export function createHUD(rootEl, bus, config) {
       el.aimText.textContent = aimLabel;
     }
 
-    // READY pre-ball setup pill (shows breathing room to aim & pick shot)
+    // READY pre-ball setup pill
     const showReady = phase === STATES.READY;
     if (showReady !== lastReadyVisible) {
       lastReadyVisible = showReady;
@@ -941,7 +1379,7 @@ export function createHUD(rootEl, bus, config) {
       el.readyFill.style.transform = `scaleX(${(1 - prog).toFixed(4)})`;
     }
 
-    // Hide timing meter cleanly outside active delivery phases when not driven by extra
+    // Timing meter sync
     if (phase !== STATES.RUNUP && phase !== STATES.BALL_FLIGHT && lastMeterActive) {
       updateTimingMeter(0, false, '');
     } else if (typeof extra?.timingProgress === 'number') {
@@ -965,8 +1403,14 @@ export function createHUD(rootEl, bus, config) {
     render,
     showBanner,
     showTiming,
+    showPopup,
+    flashScreen,
     updateTimingMeter,
     showMatchOver,
     hideMatchOver,
+    showLeaderboard,
+    hideLeaderboard,
+    toggleLeaderboard,
+    setCareerProfile,
   };
 }
