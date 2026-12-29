@@ -390,8 +390,8 @@ export function createStadium(scene, config) {
   bonusZoneGroup.add(bonusWallMesh);
 
   // Two luminous beacon pillars marking the left & right edges of the 2X zone
-  const beaconGeo = new THREE.CylinderGeometry(0.16, 0.24, 3.1, 10);
-  const beaconMat = new THREE.MeshBasicMaterial({
+  const bonusBeaconGeo = new THREE.CylinderGeometry(0.16, 0.24, 3.1, 10);
+  const bonusBeaconMat = new THREE.MeshBasicMaterial({
     color: 0xffe066,
     transparent: true,
     opacity: 0.78,
@@ -400,9 +400,9 @@ export function createStadium(scene, config) {
   });
   for (const side of [-1, 1]) {
     const ang = side * bonusHalfArc;
-    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-    beacon.position.set(Math.sin(ang) * ropeRadius, 1.55, -Math.cos(ang) * ropeRadius);
-    bonusZoneGroup.add(beacon);
+    const bonusBeacon = new THREE.Mesh(bonusBeaconGeo, bonusBeaconMat);
+    bonusBeacon.position.set(Math.sin(ang) * ropeRadius, 1.55, -Math.cos(ang) * ropeRadius);
+    bonusZoneGroup.add(bonusBeacon);
   }
 
   bonusZoneGroup.visible = false;
@@ -1477,7 +1477,7 @@ export function createStadium(scene, config) {
       bonusWallMat.uniforms.uFlash.value = bonusFlashEnergy;
       const bPulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
       bonusTurfMat.opacity = 0.24 + bPulse * 0.16 + Math.min(0.4, bonusFlashEnergy * 0.35);
-      beaconMat.opacity = 0.62 + bPulse * 0.32;
+      bonusBeaconMat.opacity = 0.62 + bPulse * 0.32;
     }
 
     // Decay crowd cheer, camera flash burst & boundary rope pulse energy smoothly
