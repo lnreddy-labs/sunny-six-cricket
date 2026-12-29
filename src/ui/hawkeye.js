@@ -200,7 +200,9 @@ const HAWKEYE_CSS = `
 
 .ss-he-wheel-card {
   position: relative;
-  width: min(392px, calc(100vw - 28px));
+  width: min(392px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   padding: 16px 18px 16px;
   border-radius: 20px;
   background: linear-gradient(170deg, rgba(11, 24, 48, 0.94) 0%, rgba(7, 16, 32, 0.96) 100%);
@@ -405,16 +407,43 @@ const HAWKEYE_CSS = `
 
 @media (max-width: 640px) {
   .ss-he-pitch {
-    top: 58px;
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
     right: 10px;
-    width: 142px;
-    padding: 6px 7px 7px;
-    border-radius: 12px;
+    width: 114px;
+    padding: 5px 6px 6px;
+    border-radius: 11px;
+  }
+
+  .ss-he-pitch-head {
+    gap: 3px;
+    margin-bottom: 4px;
   }
 
   .ss-he-pitch-canvas {
-    width: 126px;
-    height: 158px;
+    width: 100px;
+    height: 122px;
+  }
+
+  .ss-he-brand {
+    font-size: 7px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .ss-he-type-pill {
+    font-size: 7px;
+    letter-spacing: 0.04em;
+    padding: 1.5px 4px;
+  }
+
+  .ss-he-speed {
+    font-size: 9.5px;
+  }
+
+  .ss-he-outcome {
+    font-size: 8px;
+    padding: 1px 5px;
+    max-width: 54px;
   }
 
   .ss-he-wheel-card {
@@ -427,6 +456,29 @@ const HAWKEYE_CSS = `
 
   .ss-he-pill-val {
     font-size: 13.5px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .ss-he-pitch {
+    top: 52px;
+    right: 10px;
+    width: 112px;
+    padding: 5px 6px;
+  }
+
+  .ss-he-pitch-canvas {
+    width: 98px;
+    height: 114px;
+  }
+
+  .ss-he-wheel-card {
+    padding: 10px 14px;
+  }
+
+  .ss-he-wheel-canvas {
+    width: min(200px, calc(100dvh - 165px));
+    height: min(200px, calc(100dvh - 165px));
   }
 }
 `;
@@ -946,7 +998,7 @@ export function createHawkEye(rootEl) {
 
     const cx = size * 0.5;
     const cy = size * 0.5;
-    const outerR = size * 0.435;
+    const outerR = size * 0.388;
     const innerR = outerR * (INNER_CIRCLE_RADIUS / BOUNDARY_RADIUS);
 
     ctx.clearRect(0, 0, size, size);

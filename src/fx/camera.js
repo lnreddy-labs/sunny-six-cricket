@@ -122,32 +122,38 @@ export function createCameraController(camera, config = {}) {
     if (pos.y < 1.35) pos.y = 1.35;
   }
 
+  function getPortraitFactor() {
+    const aspect = camera && typeof camera.aspect === 'number' ? camera.aspect : 1.77;
+    return clamp((0.95 - aspect) / 0.5, 0, 1);
+  }
+
   function applyBattingFraming(aimAngle, ballPos, inFlight) {
     const aimSin = Math.sin(clamp(aimAngle || 0, -1.2, 1.2));
     const bx = ballPos ? clamp(ballPos.x, -3.5, 3.5) : 0;
     const by = ballPos ? clamp(ballPos.y, 0, 5.5) : 1.0;
+    const pFactor = getPortraitFactor();
 
     if (mode === 'close') {
       _desiredPos.set(
         -0.25 + aimSin * 0.42 + (inFlight ? bx * 0.14 : 0),
-        2.5 + (inFlight ? clamp((by - 1.2) * 0.08, -0.1, 0.24) : 0),
-        13.85 + (inFlight ? -0.3 : 0)
+        2.5 + pFactor * 0.45 + (inFlight ? clamp((by - 1.2) * 0.08, -0.1, 0.24) : 0),
+        13.85 + pFactor * 1.9 + (inFlight ? -0.3 : 0)
       );
       _desiredLook.set(
         aimSin * 0.25 + (inFlight ? bx * 0.26 : 0),
-        1.0 + (inFlight ? (by - 1.0) * 0.12 : 0),
+        1.0 - pFactor * 0.18 + (inFlight ? (by - 1.0) * 0.12 : 0),
         -3.5
       );
     } else {
-      // Broadcast TV camera: slightly lower hero pitch angle showcasing the massive 360° bowl & roof
+      // Broadcast TV camera: pulls back slightly & tilts cleanly on portrait phones so batter sits above touch dock
       _desiredPos.set(
         aimSin * 0.72 + (inFlight ? bx * 0.15 : 0),
-        3.45 + (inFlight ? clamp((by - 1.35) * 0.1, -0.12, 0.28) : 0),
-        17.65 + (inFlight ? -0.35 : 0)
+        3.45 + pFactor * 0.55 + (inFlight ? clamp((by - 1.35) * 0.1, -0.12, 0.28) : 0),
+        17.65 + pFactor * 2.2 + (inFlight ? -0.35 : 0)
       );
       _desiredLook.set(
         aimSin * 0.28 + (inFlight ? bx * 0.28 : 0),
-        1.45 + (inFlight ? (by - 1.0) * 0.12 : 0),
+        1.45 - pFactor * 0.22 + (inFlight ? (by - 1.0) * 0.12 : 0),
         -4.5
       );
     }
@@ -415,7 +421,8 @@ export function createCameraController(camera, config = {}) {
       fovOffset = 0;
       fovVel = 0;
     }
-    const targetFov = clamp(baseFov + dynamicFovTarget + fovOffset, 34, 72);
+    const pFovBoost = getPortraitFactor() * 16;
+    const targetFov = clamp(baseFov + pFovBoost + dynamicFovTarget + fovOffset, 34, 84);
     const nextFov = dampScalar(camera.fov, targetFov, 14, safeDt);
     if (Math.abs(nextFov - camera.fov) > 0.01) {
       camera.fov = nextFov;

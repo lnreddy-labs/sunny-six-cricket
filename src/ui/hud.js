@@ -119,6 +119,13 @@ const SVG = {
       <path d="M5 9.5V20h5v-6h4v6h5V9.5"/>
     </svg>
   `,
+  more: `
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="2.2"/>
+      <circle cx="12" cy="12" r="2.2"/>
+      <circle cx="19" cy="12" r="2.2"/>
+    </svg>
+  `,
 };
 
 const DELIVERY_COLORS = {
@@ -299,7 +306,7 @@ export function createHUD(rootEl, bus, config) {
           <span>PLAY MATCH</span>
         </button>
 
-        <div class="ss-hint-strip" aria-label="Controls">
+        <div class="ss-hint-strip ss-hint-desktop" aria-label="Controls">
           <span><kbd>A</kbd>/<kbd>D</kbd> Aim</span>
           <span class="ss-hint-dot">·</span>
           <span><kbd>SPACE</kbd> Drive</span>
@@ -308,7 +315,16 @@ export function createHUD(rootEl, bus, config) {
           <span class="ss-hint-dot">·</span>
           <span><kbd>S</kbd> Defend</span>
           <span class="ss-hint-dot">·</span>
-          <span>Aim Gold Arc = 2X PTS</span>
+          <span>Gold Arc = 2X PTS</span>
+        </div>
+        <div class="ss-hint-strip ss-hint-mobile" aria-label="Touch Controls">
+          <span>Slide to Aim</span>
+          <span class="ss-hint-dot">·</span>
+          <span>Pick Shot</span>
+          <span class="ss-hint-dot">·</span>
+          <span>Tap SWING</span>
+          <span class="ss-hint-dot">·</span>
+          <span>Gold Arc = 2X</span>
         </div>
       </div>
     </section>
@@ -374,29 +390,42 @@ export function createHUD(rootEl, bus, config) {
           </div>
         </div>
 
-        <!-- Top-Right Icon Controls -->
-        <div class="ss-top-actions">
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-mute" title="Toggle Sound [M]" aria-label="Toggle Sound">
-            ${SVG.soundOn}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-camera" title="Toggle Camera [C]" aria-label="Toggle Camera">
-            ${SVG.camera}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-wagon" title="Wagon Wheel [H]" aria-label="Toggle Wagon Wheel">
-            ${SVG.wagon}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-board" title="Leaderboard [B]" aria-label="Leaderboard">
-            ${SVG.trophy}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-lighting" title="Time of Day [L]" aria-label="Cycle Time of Day">
-            ${SVG.lighting}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-restart" title="Restart [R]" aria-label="Restart Match">
-            ${SVG.restart}
-          </button>
-          <button type="button" class="ss-btn ss-icon-btn" data-role="btn-menu" title="Main Menu" aria-label="Main Menu">
-            ${SVG.menu}
-          </button>
+        <!-- Top-Right Icon Controls (desktop full row, mobile Mute + More popover) -->
+        <div class="ss-top-actions-wrap">
+          <div class="ss-top-actions" data-role="top-actions">
+            <button type="button" class="ss-btn ss-icon-btn is-primary-mobile" data-role="btn-mute" title="Toggle Sound [M]" aria-label="Toggle Sound">
+              ${SVG.soundOn}
+            </button>
+            <button type="button" class="ss-btn ss-icon-btn ss-more-btn" data-role="btn-more" title="More Options" aria-label="More Options" aria-expanded="false">
+              ${SVG.more}
+            </button>
+            <div class="ss-actions-drawer" data-role="actions-drawer">
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-camera" title="Toggle Camera [C]" aria-label="Toggle Camera">
+                ${SVG.camera}
+                <span class="ss-drawer-lbl">Camera</span>
+              </button>
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-wagon" title="Wagon Wheel [H]" aria-label="Toggle Wagon Wheel">
+                ${SVG.wagon}
+                <span class="ss-drawer-lbl">Wagon</span>
+              </button>
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-board" title="Leaderboard [B]" aria-label="Leaderboard">
+                ${SVG.trophy}
+                <span class="ss-drawer-lbl">Rivals</span>
+              </button>
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-lighting" title="Time of Day [L]" aria-label="Cycle Time of Day">
+                ${SVG.lighting}
+                <span class="ss-drawer-lbl">Sky</span>
+              </button>
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-restart" title="Restart [R]" aria-label="Restart Match">
+                ${SVG.restart}
+                <span class="ss-drawer-lbl">Restart</span>
+              </button>
+              <button type="button" class="ss-btn ss-icon-btn" data-role="btn-menu" title="Main Menu" aria-label="Main Menu">
+                ${SVG.menu}
+                <span class="ss-drawer-lbl">Menu</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -489,6 +518,22 @@ export function createHUD(rootEl, bus, config) {
             </span>
             <span class="ss-aim-text" data-role="aim-text">MID</span>
           </div>
+        </div>
+
+        <!-- Mobile Touch Pad: Tactile Aim Slider (with 2X Gold Target) + Dedicated Thumb SWING CTA -->
+        <div class="ss-touch-pad" data-role="touch-pad">
+          <div class="ss-aim-slider-box ss-glass" data-role="aim-slider-box" aria-label="Slide to aim shot">
+            <span class="ss-slider-edge">LEG</span>
+            <div class="ss-aim-slider-track" data-role="aim-slider-track">
+              <div class="ss-aim-slider-zone" data-role="aim-slider-zone"></div>
+              <div class="ss-aim-slider-thumb" data-role="aim-slider-thumb"></div>
+            </div>
+            <span class="ss-slider-edge">OFF</span>
+          </div>
+          <button type="button" class="ss-btn ss-swing-btn shot-drive" data-role="mobile-swing-btn" aria-label="Swing Bat">
+            <span class="ss-swing-main" data-role="mobile-swing-label">DRIVE</span>
+            <span class="ss-swing-sub" data-role="mobile-swing-sub">TAP TO HIT</span>
+          </button>
         </div>
       </div>
     </section>
@@ -621,6 +666,8 @@ export function createHUD(rootEl, bus, config) {
     zoneText: q('[data-role="zone-text"]'),
 
     btnMute: q('[data-role="btn-mute"]'),
+    btnMore: q('[data-role="btn-more"]'),
+    actionsDrawer: q('[data-role="actions-drawer"]'),
     btnCamera: q('[data-role="btn-camera"]'),
     btnWagon: q('[data-role="btn-wagon"]'),
     btnBoard: q('[data-role="btn-board"]'),
@@ -657,6 +704,14 @@ export function createHUD(rootEl, bus, config) {
     shotBtns: Array.from(rootEl.querySelectorAll('.ss-shot-btn')),
     aimNeedle: q('[data-role="aim-needle"]'),
     aimText: q('[data-role="aim-text"]'),
+    touchPad: q('[data-role="touch-pad"]'),
+    aimSliderBox: q('[data-role="aim-slider-box"]'),
+    aimSliderTrack: q('[data-role="aim-slider-track"]'),
+    aimSliderZone: q('[data-role="aim-slider-zone"]'),
+    aimSliderThumb: q('[data-role="aim-slider-thumb"]'),
+    mobileSwingBtn: q('[data-role="mobile-swing-btn"]'),
+    mobileSwingLabel: q('[data-role="mobile-swing-label"]'),
+    mobileSwingSub: q('[data-role="mobile-swing-sub"]'),
 
     matchOverBackdrop: q('[data-role="match-over-backdrop"]'),
     summaryCard: q('[data-role="summary-card"]'),
@@ -687,6 +742,23 @@ export function createHUD(rootEl, bus, config) {
     boardList: q('[data-role="board-list"]'),
   };
 
+  function closeActionsDrawer() {
+    if (!el.actionsDrawer) return;
+    el.actionsDrawer.classList.remove('is-open');
+    if (el.btnMore) {
+      el.btnMore.classList.remove('is-active');
+      el.btnMore.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function drawerAction(event, payload) {
+    return (ev) => {
+      ev.stopPropagation();
+      closeActionsDrawer();
+      bus?.emit?.(event, payload);
+    };
+  }
+
   // Wire interactive events
   el.playBtn.addEventListener('click', stopAndEmit(bus, 'ui:play'));
   el.summaryPlayBtn.addEventListener('click', stopAndEmit(bus, 'ui:play'));
@@ -699,7 +771,7 @@ export function createHUD(rootEl, bus, config) {
     ev.stopPropagation();
     showLeaderboard(activeBoardMode);
   });
-  el.btnBoard.addEventListener('click', stopAndEmit(bus, 'ui:toggleLeaderboard'));
+  el.btnBoard.addEventListener('click', drawerAction('ui:toggleLeaderboard'));
 
   el.boardClose.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -716,11 +788,19 @@ export function createHUD(rootEl, bus, config) {
   });
 
   el.btnMute.addEventListener('click', stopAndEmit(bus, 'ui:toggleMute'));
-  el.btnCamera.addEventListener('click', stopAndEmit(bus, 'ui:toggleCamera'));
-  if (el.btnWagon) el.btnWagon.addEventListener('click', stopAndEmit(bus, 'ui:toggleWagonWheel'));
-  if (el.btnLighting) el.btnLighting.addEventListener('click', stopAndEmit(bus, 'ui:toggleLighting'));
-  el.btnRestart.addEventListener('click', stopAndEmit(bus, 'ui:restart'));
-  el.btnMenu.addEventListener('click', stopAndEmit(bus, 'ui:menu'));
+  if (el.btnMore && el.actionsDrawer) {
+    el.btnMore.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const open = el.actionsDrawer.classList.toggle('is-open');
+      el.btnMore.classList.toggle('is-active', open);
+      el.btnMore.setAttribute('aria-expanded', String(open));
+    });
+  }
+  el.btnCamera.addEventListener('click', drawerAction('ui:toggleCamera'));
+  if (el.btnWagon) el.btnWagon.addEventListener('click', drawerAction('ui:toggleWagonWheel'));
+  if (el.btnLighting) el.btnLighting.addEventListener('click', drawerAction('ui:toggleLighting'));
+  el.btnRestart.addEventListener('click', drawerAction('ui:restart'));
+  el.btnMenu.addEventListener('click', drawerAction('ui:menu'));
 
   el.modeBtns.forEach((btn) => {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:mode', btn.dataset.mode));
@@ -733,8 +813,53 @@ export function createHUD(rootEl, bus, config) {
     btn.addEventListener('click', stopAndEmit(bus, 'ui:shotType', btn.dataset.shot));
   });
 
+  // Mobile tactile Aim Slider (pointer drag/tap maps directly to -maxAim..+maxAim)
+  if (el.aimSliderBox && el.aimSliderTrack) {
+    let sliderDragging = false;
+    const emitSliderAim = (clientX) => {
+      const rect = el.aimSliderTrack.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const norm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const maxAim = config?.TIMING?.maxAimAngle || 1.15;
+      const angle = (norm * 2 - 1) * maxAim;
+      bus?.emit?.('ui:aim', angle);
+    };
+    el.aimSliderBox.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      sliderDragging = true;
+      try { el.aimSliderBox.setPointerCapture?.(ev.pointerId); } catch {}
+      emitSliderAim(ev.clientX);
+    });
+    el.aimSliderBox.addEventListener('pointermove', (ev) => {
+      if (!sliderDragging) return;
+      ev.stopPropagation();
+      emitSliderAim(ev.clientX);
+    });
+    el.aimSliderBox.addEventListener('pointerup', (ev) => {
+      sliderDragging = false;
+      try { el.aimSliderBox.releasePointerCapture?.(ev.pointerId); } catch {}
+    });
+    el.aimSliderBox.addEventListener('pointercancel', () => {
+      sliderDragging = false;
+    });
+  }
+
+  // Mobile dedicated thumb SWING button (fires on pointerdown for zero-latency timing!)
+  if (el.mobileSwingBtn) {
+    el.mobileSwingBtn.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      bus?.emit?.('ui:swing');
+    });
+  }
+
   rootEl.addEventListener('pointerdown', (ev) => {
-    if (ev.target.closest('.ss-btn, .ss-summary-card, .ss-board-card, .ss-pill-group, .ss-controls-bar')) {
+    if (el.actionsDrawer && el.actionsDrawer.classList.contains('is-open')) {
+      if (!ev.target.closest('.ss-top-actions')) {
+        closeActionsDrawer();
+      }
+    }
+    if (ev.target.closest('.ss-btn, .ss-summary-card, .ss-board-card, .ss-pill-group, .ss-controls-bar, .ss-touch-pad, .ss-actions-drawer')) {
       ev.stopPropagation();
     }
   });
@@ -748,6 +873,8 @@ export function createHUD(rootEl, bus, config) {
   let lastRrrKey = '';
   let lastTargetKey = '';
   let lastProbKey = '';
+  let lastSwingBtnKey = '';
+  let lastSliderZoneKey = '';
   let lastOverHistoryKey = '';
   let lastHypeKey = '';
   let lastComboVal = 1;
@@ -1348,16 +1475,49 @@ export function createHUD(rootEl, bus, config) {
       });
     }
 
-    // Aim indicator needle
+    // Aim indicator needle + mobile aim slider thumb & 2X gold zone band
     const maxAim = config?.TIMING?.maxAimAngle || 1.15;
     const aimAngle = Number(state.aimAngle) || 0;
     const deg = Math.max(-68, Math.min(68, (aimAngle / maxAim) * 65));
     const aimLabel = getAimLabel(aimAngle);
+    const aimNorm = Math.max(0, Math.min(1, (aimAngle / maxAim + 1) * 0.5));
     const aimKey = `${deg.toFixed(1)}|${aimLabel}`;
     if (aimKey !== lastAimKey) {
       lastAimKey = aimKey;
       el.aimNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
       el.aimText.textContent = aimLabel;
+      if (el.aimSliderThumb) {
+        el.aimSliderThumb.style.left = `${(aimNorm * 100).toFixed(1)}%`;
+      }
+    }
+
+    if (el.aimSliderZone) {
+      const zCenterNorm = zoneActive ? Math.max(0, Math.min(1, (zoneAimTarget / maxAim + 1) * 0.5)) : 0.5;
+      const zHalfPct = zoneActive ? Math.min(28, ((bz.halfWidth || 0.28) / maxAim) * 50) : 0;
+      const szKey = `${zoneActive}|${lockedOn}|${zCenterNorm.toFixed(3)}|${zHalfPct.toFixed(1)}`;
+      if (szKey !== lastSliderZoneKey) {
+        lastSliderZoneKey = szKey;
+        el.aimSliderZone.classList.toggle('is-hidden', !zoneActive);
+        el.aimSliderZone.classList.toggle('is-locked', lockedOn);
+        if (zoneActive) {
+          const leftPct = Math.max(0, zCenterNorm * 100 - zHalfPct);
+          const rightPct = Math.min(100, zCenterNorm * 100 + zHalfPct);
+          el.aimSliderZone.style.left = `${leftPct.toFixed(1)}%`;
+          el.aimSliderZone.style.width = `${Math.max(8, rightPct - leftPct).toFixed(1)}%`;
+        }
+      }
+    }
+
+    if (el.mobileSwingBtn) {
+      const liveFlight = phase === STATES.BALL_FLIGHT;
+      const swingKey = `${shotType}|${liveFlight}`;
+      if (swingKey !== lastSwingBtnKey) {
+        lastSwingBtnKey = swingKey;
+        el.mobileSwingBtn.className = `ss-btn ss-swing-btn shot-${shotType}${liveFlight ? ' is-live' : ''}`;
+        const labels = { defend: 'DEFEND', drive: 'DRIVE', loft: 'LOFT SIX' };
+        if (el.mobileSwingLabel) el.mobileSwingLabel.textContent = labels[shotType] || 'SWING';
+        if (el.mobileSwingSub) el.mobileSwingSub.textContent = liveFlight ? 'HIT NOW!' : 'TAP TO HIT';
+      }
     }
 
     // READY pre-ball setup pill

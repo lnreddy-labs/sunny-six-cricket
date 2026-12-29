@@ -972,6 +972,21 @@ function init() {
   });
   bus.on('ui:toggleLighting', () => cycleTimeOfDay());
   bus.on('ui:shotType', (type) => setShotType(type));
+  bus.on('ui:swing', () => {
+    audio.unlock();
+    if (state.phase === STATES.BALL_FLIGHT) {
+      triggerSwing();
+    } else if (state.phase === STATES.READY || state.phase === STATES.RUNUP) {
+      triggerSwing();
+    }
+  });
+  bus.on('ui:aim', (angle) => {
+    if (typeof angle !== 'number' || !Number.isFinite(angle)) return;
+    state.aimAngle = THREE.MathUtils.clamp(angle, -TIMING.maxAimAngle, TIMING.maxAimAngle);
+    pointerMovedRecently = false;
+    batting.setAim(state.aimAngle);
+    hud.render(state, buildHudExtra());
+  });
   bus.on('ui:mode', (mode) => {
     if (!CONFIG.MODES[mode]) return;
     audio.unlock();
@@ -1072,10 +1087,28 @@ function init() {
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
   });
 
-  // --- Pointer Controls on Canvas ---
+  // --- Pointer & Touch Controls on Canvas ---
+  let touchDragActive = false;
+  let touchStartX = 0;
+  let touchStartAim = 0;
+  let touchDragged = false;
+
   canvas.addEventListener('pointerdown', (e) => {
     audio.unlock();
     if (state.phase === STATES.TITLE || state.phase === STATES.MATCH_OVER) return;
+
+    if (e.pointerType === 'touch') {
+      touchDragActive = true;
+      touchStartX = e.clientX;
+      touchStartAim = state.aimAngle;
+      touchDragged = false;
+      // During BALL_FLIGHT, tap triggers immediate zero-latency swing!
+      if (state.phase === STATES.BALL_FLIGHT) {
+        triggerSwing();
+      }
+      return;
+    }
+
     if (e.button === 2) {
       if (state.phase === STATES.BALL_FLIGHT) {
         triggerSwing('loft');
@@ -1087,6 +1120,13 @@ function init() {
         triggerSwing();
       }
     }
+  });
+
+  canvas.addEventListener('pointerup', () => {
+    touchDragActive = false;
+  });
+  canvas.addEventListener('pointercancel', () => {
+    touchDragActive = false;
   });
 
   canvas.addEventListener('contextmenu', (e) => {
@@ -1104,6 +1144,24 @@ function init() {
     }
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0) return;
+
+    if (e.pointerType === 'touch') {
+      if (!touchDragActive) return;
+      const dx = e.clientX - touchStartX;
+      if (Math.abs(dx) > 6) touchDragged = true;
+      if (touchDragged) {
+        const deltaAngle = (dx / Math.max(180, rect.width * 0.65)) * (TIMING.maxAimAngle * 2);
+        state.aimAngle = THREE.MathUtils.clamp(
+          touchStartAim + deltaAngle,
+          -TIMING.maxAimAngle,
+          TIMING.maxAimAngle
+        );
+        pointerMovedRecently = false;
+        batting.setAim(state.aimAngle);
+      }
+      return;
+    }
+
     const normX = ((e.clientX - rect.left) / rect.width) * 2 - 1; // -1..+1
     pointerAimTarget = THREE.MathUtils.clamp(normX * TIMING.maxAimAngle, -TIMING.maxAimAngle, TIMING.maxAimAngle);
     pointerMovedRecently = true;
