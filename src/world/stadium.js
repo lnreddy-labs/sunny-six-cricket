@@ -368,8 +368,8 @@ export function createStadium(scene, config) {
       uniform vec3 uColorB;
       varying vec2 vUv;
       void main() {
-        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-        float vertFade = pow(1.0 - vUv.y, 1.65);
+        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
+        float vertFade = pow(max(0.0001, 1.0 - vUv.y), 1.65);
         float scan = 0.72 + 0.28 * sin(vUv.x * 24.0 - uTime * 5.0);
         float chev = 0.85 + 0.15 * sin(vUv.y * 14.0 - uTime * 8.0);
         vec3 col = mix(uColorA, uColorB, (1.0 - vUv.y) * 0.65 + uFlash * 0.5);
